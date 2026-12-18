@@ -52,5 +52,3 @@ mac:
 dmg:
   writeUpdateInfo: true
   artifactName: VideoClaw-${version}-${arch}.dmg
-zip:
-  artifactName: VideoClaw-${version}-${arch}.zip

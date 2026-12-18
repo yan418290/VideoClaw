@@ -26,7 +26,7 @@ jobs:
             platform: win-x64
           - os: macos-13
             platform: mac-x64   # Intel
-          - os: macos-14
+          - os: macos-15
             platform: mac-arm64 # Apple Silicon
     runs-on: ${{ matrix.os }}
     steps:
