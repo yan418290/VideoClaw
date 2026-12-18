@@ -64,6 +64,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/desktop
         env:
           # macOS 签名/公证（仓库 secrets 配置后自动生效；未配置则产出未签名包）
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
