@@ -1,0 +1,20 @@
+# Ignore MacOS system files
+.DS_Store
+dev/
+
+# Desktop packaging build outputs
+video-claw/video-claw/backend/build/
+video-claw/video-claw/backend-dist/
+video-claw/video-claw/frontend-dist/
+video-claw/video-claw/desktop/node_modules/
+video-claw/video-claw/desktop/release/
+
+# Global caches & dependencies
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.npm-cache/
+dist/

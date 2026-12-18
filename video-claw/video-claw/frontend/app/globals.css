@@ -1,0 +1,1355 @@
+﻿@import "tailwindcss";
+
+:root {
+  --background: #07070a;
+  --foreground: #f4f6fa;
+
+  --accent: #ff2d55;
+  --accent-soft: #ff6b7f;
+  --accent-2: #ff8a3d;
+  --gold: #ffc24b;
+
+  --glass: rgba(20, 20, 27, 0.55);
+  --glass-strong: rgba(16, 16, 22, 0.82);
+  --glass-soft: rgba(255, 255, 255, 0.05);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --text-1: #f4f6fa;
+  --text-2: #cdd5e0;
+  --text-3: #aab4c3;
+  --text-4: #8b95a5;
+  --text-5: #6f7a8a;
+
+  --app-sidebar-width: 0px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-ds-bg: #07070a;
+  --color-ds-sidebar: rgba(18, 18, 24, 0.6);
+  --color-ds-input: rgba(255, 255, 255, 0.1);
+  --color-ds-input-bg: rgba(255, 255, 255, 0.05);
+  --color-ds-text: #f4f6fa;
+  --color-ds-hover: rgba(255, 255, 255, 0.07);
+  --color-ds-blue: #ff2d55;
+}
+
+* {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+html {
+  background-color: var(--background);
+  color-scheme: dark;
+  transition: background-color 0.45s ease;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(255, 45, 85, 0.35);
+  color: #fff;
+}
+
+/* ---------- Ambience ---------- */
+.app-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(80% 60% at 50% -10%, rgba(255, 45, 85, 0.16), transparent 68%),
+    radial-gradient(60% 50% at 100% 5%, rgba(255, 138, 61, 0.1), transparent 70%),
+    radial-gradient(70% 60% at 0% 100%, rgba(120, 60, 255, 0.1), transparent 70%),
+    #07070a;
+  transition: background 0.45s ease;
+}
+
+.app-aurora::before,
+.app-aurora::after {
+  content: "";
+  position: absolute;
+  width: 56vw;
+  height: 56vw;
+  min-width: 420px;
+  min-height: 420px;
+  border-radius: 999px;
+  opacity: 0.55;
+  will-change: transform;
+}
+
+/* 用多层 radial-gradient 实现柔化，避免大范围 filter: blur 带来的持续重绘；
+   只做 transform 漂移动画，GPU 合成零重绘 */
+.app-aurora::before {
+  top: -18vw;
+  left: 12vw;
+  background: radial-gradient(circle, rgba(255, 45, 85, 0.42) 0%, rgba(255, 45, 85, 0.22) 22%, rgba(255, 45, 85, 0.08) 42%, transparent 64%);
+  animation: aurora-drift-a 26s ease-in-out infinite;
+}
+
+.app-aurora::after {
+  bottom: -24vw;
+  right: -8vw;
+  background: radial-gradient(circle, rgba(255, 138, 61, 0.3) 0%, rgba(255, 138, 61, 0.16) 24%, rgba(255, 138, 61, 0.06) 44%, transparent 66%);
+  animation: aurora-drift-b 34s ease-in-out infinite;
+}
+
+@keyframes aurora-drift-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(4vw, 3vw, 0) scale(1.08); }
+  66% { transform: translate3d(-3vw, 5vw, 0) scale(0.96); }
+}
+
+@keyframes aurora-drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  40% { transform: translate3d(-5vw, -4vw, 0) scale(1.1); }
+  70% { transform: translate3d(3vw, -2vw, 0) scale(0.94); }
+}
+
+.app-aurora .grid-plane {
+  position: absolute;
+  inset: -20% -10% auto -10%;
+  height: 70%;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(60% 60% at 50% 20%, #000 10%, transparent 78%);
+  -webkit-mask-image: radial-gradient(60% 60% at 50% 20%, #000 10%, transparent 78%);
+  transform: perspective(700px) rotateX(58deg);
+  transform-origin: top center;
+  opacity: 0.5;
+  animation: grid-flow 36s linear infinite;
+}
+
+@keyframes grid-flow {
+  from { background-position: 0 0; }
+  to { background-position: 0 640px; }
+}
+
+
+
+/* ---------- Glass primitives ---------- */
+.glass-panel {
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.024));
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 34px 80px -32px rgba(0, 0, 0, 0.88),
+    0 0 0 1px rgba(255, 255, 255, 0.015),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+.glass-bar {
+  background: rgba(12, 12, 18, 0.7);
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 64px -28px rgba(0, 0, 0, 0.92),
+    0 2px 10px -4px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 22px rgba(255, 45, 85, 0.025);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+}
+
+.glass-soft {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-field {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-1);
+  border-radius: 14px;
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease,
+    transform 0.22s ease;
+}
+
+.glass-field:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.glass-field:focus-within,
+.glass-field[data-open="true"] {
+  border-color: rgba(255, 45, 85, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 45, 85, 0.16);
+}
+
+.glass-menu {
+  background: rgba(13, 13, 19, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 36px 90px -22px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  animation: menu-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 侧栏悬浮说明：不使用 glass-menu 的入场动画，避免覆盖 opacity-0 */
+.glass-tooltip {
+  background: rgba(15, 15, 21, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.88),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+
+.brand-gradient-text {
+  background-image: linear-gradient(100deg, #ffffff 8%, #ffd7dd 38%, #ff2d55 78%, #ff8a3d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand-glow {
+  box-shadow: 0 0 0 1px rgba(255, 45, 85, 0.35), 0 12px 40px -12px rgba(255, 45, 85, 0.75);
+}
+
+/* ---------- Brand logo（透明底新标：浅色圆形底衬保证暗色模式下清晰可辨） ---------- */
+.brand-logo-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  isolation: isolate;
+}
+
+.brand-logo-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -22%;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 45, 85, 0.34) 0%, rgba(255, 45, 85, 0.1) 45%, transparent 72%);
+  z-index: -1;
+  animation: logo-halo 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes logo-halo {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+.brand-logo {
+  display: block;
+  padding: 2px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #fff1ec 62%, #ffd9d2 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7),
+    0 0 0 2px rgba(255, 45, 85, 0.34),
+    0 8px 20px -6px rgba(0, 0, 0, 0.55),
+    0 0 16px rgba(255, 45, 85, 0.32);
+  transition: box-shadow 0.3s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-logo:hover {
+  transform: scale(1.06) rotate(-2deg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8),
+    0 0 0 2px rgba(255, 45, 85, 0.5),
+    0 10px 24px -6px rgba(0, 0, 0, 0.6),
+    0 0 24px rgba(255, 45, 85, 0.55);
+}
+
+.primary-cta {
+  background-image: linear-gradient(120deg, #ff3b5c 0%, #ff2d55 45%, #ff7a3d 100%);
+  color: #fff;
+  box-shadow: 0 12px 34px -12px rgba(255, 45, 85, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease,
+    filter 0.22s ease;
+}
+
+.primary-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+}
+
+.primary-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 18px 44px -12px rgba(255, 45, 85, 0.95);
+}
+
+.primary-cta:hover::after {
+  transform: translateX(120%);
+}
+
+.primary-cta:active {
+  transform: translateY(0) scale(0.985);
+  filter: brightness(0.97);
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Motion ---------- */
+.reveal-up {
+  animation: reveal-up 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hover-lift {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease,
+    background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.hover-lift:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 45, 85, 0.32);
+  box-shadow: 0 26px 60px -26px rgba(255, 45, 85, 0.45);
+}
+
+.float-slow {
+  animation: float-slow 7s ease-in-out infinite;
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.pulse-dot {
+  animation: pulse-dot 2.4s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 45, 85, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 45, 85, 0);
+  }
+}
+
+/* 侧栏导航入场：配合 --stagger-delay 实现瀑布式浮现 */
+.nav-in {
+  animation: nav-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger-delay, 0ms);
+}
+
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* 主题切换时图标旋转交替 */
+.theme-swap {
+  animation: theme-swap 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes theme-swap {
+  from { transform: rotate(-150deg) scale(0.6); opacity: 0; }
+  to { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+/* 玻璃卡片悬浮扫光（少量元素用，勿大面积铺） */
+.hover-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.hover-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.14) 50%, transparent 68%);
+  transform: translateX(-130%);
+  transition: transform 0.75s ease;
+  pointer-events: none;
+}
+
+.hover-sheen:hover::after {
+  transform: translateX(130%);
+}
+
+/* 顶部标题下划线扫光 */
+.text-shimmer {
+  background: linear-gradient(100deg, var(--text-1) 30%, rgba(255, 255, 255, 0.95) 50%, var(--text-1) 70%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 5s linear infinite;
+}
+
+@keyframes text-shimmer {
+  from { background-position: 130% 0; }
+  to { background-position: -130% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-aurora::before,
+  .app-aurora::after,
+  .app-aurora .grid-plane,
+  .float-slow,
+  .pulse-dot,
+  .reveal-up,
+  .nav-in,
+  .theme-swap,
+  .text-shimmer,
+  .brand-logo-wrap::before {
+    animation: none !important;
+  }
+  .primary-cta::after,
+  .hover-sheen::after {
+    display: none;
+  }
+  .nav-in {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- Global surface remap (light utilities -> dark glass) ---------- */
+.bg-white {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+.bg-white\/90,
+.bg-white\/95 {
+  background-color: rgba(16, 16, 22, 0.82);
+}
+.bg-white\/80,
+.bg-white\/70 {
+  background-color: rgba(20, 20, 27, 0.6);
+}
+.bg-white\/10 {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+.bg-gray-50,
+.bg-gray-50\/80 {
+  background-color: rgba(255, 255, 255, 0.035);
+}
+.bg-gray-50\/50,
+.bg-gray-50\/30,
+.bg-gray-50\/40 {
+  background-color: transparent;
+}
+.bg-gray-100 {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+.bg-gray-200 {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+.bg-gray-300 {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+.bg-black\/40 {
+  background-color: rgba(0, 0, 0, 0.55);
+}
+.bg-black\/50 {
+  background-color: rgba(0, 0, 0, 0.62);
+}
+
+/* Panels & cards: 半透明渐变 + 高光，不再使用 backdrop-filter，避免大量卡片叠加时掉帧 */
+main .bg-white.rounded-2xl,
+main .bg-white.rounded-xl,
+main .bg-white.rounded-3xl,
+main .bg-white.rounded-lg {
+  background-image: linear-gradient(158deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.022));
+  box-shadow: 0 24px 60px -34px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Borders */
+.border-gray-200 {
+  border-color: var(--line);
+}
+.border-gray-100 {
+  border-color: rgba(255, 255, 255, 0.07);
+}
+.border-gray-300 {
+  border-color: var(--line-strong);
+}
+.border-white\/10 {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+.divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Typography */
+.text-gray-900,
+.text-gray-800 {
+  color: var(--text-1);
+}
+.text-gray-700 {
+  color: #e3e8f0;
+}
+.text-gray-600 {
+  color: var(--text-2);
+}
+.text-gray-500 {
+  color: var(--text-3);
+}
+.text-gray-400 {
+  color: var(--text-4);
+}
+.text-gray-300 {
+  color: var(--text-5);
+}
+.text-black {
+  color: var(--text-1);
+}
+
+/* 暗色下低透明度白字提亮，避免看不清 */
+[class~="text-white/80"],
+[class~="text-white/75"] {
+  color: rgba(255, 255, 255, 0.88);
+}
+[class~="text-white/70"],
+[class~="text-white/65"] {
+  color: rgba(255, 255, 255, 0.8);
+}
+[class~="text-white/60"],
+[class~="text-white/55"] {
+  color: rgba(255, 255, 255, 0.72);
+}
+[class~="text-white/50"],
+[class~="text-white/45"] {
+  color: rgba(255, 255, 255, 0.64);
+}
+[class~="text-white/40"],
+[class~="text-white/35"] {
+  color: rgba(255, 255, 255, 0.56);
+}
+[class~="text-white/30"],
+[class~="text-white/25"],
+[class~="text-white/20"] {
+  color: rgba(255, 255, 255, 0.46);
+}
+
+/* Brand accent (former blue) */
+.text-blue-500,
+.text-blue-600,
+.text-blue-700,
+.text-indigo-500,
+.text-indigo-600,
+.text-indigo-700 {
+  color: #ff8496;
+}
+.bg-blue-50,
+.bg-blue-50\/60,
+.bg-blue-50\/40,
+.bg-blue-100,
+.bg-indigo-50,
+.bg-indigo-100 {
+  background-color: rgba(255, 45, 85, 0.14);
+}
+.bg-blue-200 {
+  background-color: rgba(255, 45, 85, 0.22);
+}
+.bg-blue-500,
+.bg-blue-600 {
+  background-color: #ff2d55;
+  background-image: linear-gradient(120deg, #ff3b5c, #ff7a3d);
+  color: #fff;
+  box-shadow: 0 10px 30px -12px rgba(255, 45, 85, 0.9);
+}
+.border-blue-100,
+.border-blue-200,
+.border-blue-300 {
+  border-color: rgba(255, 45, 85, 0.38);
+}
+.border-indigo-500 {
+  border-color: rgba(255, 45, 85, 0.55);
+}
+.ring-blue-200,
+.ring-blue-300 {
+  --tw-ring-color: rgba(255, 45, 85, 0.4);
+}
+.outline-blue-500 {
+  outline-color: rgba(255, 45, 85, 0.6);
+}
+.from-blue-400.to-blue-600,
+.from-blue-500.to-blue-600,
+.from-indigo-500.to-indigo-600 {
+  background-image: linear-gradient(90deg, #ff4d6a, #ff2d55);
+}
+.from-purple-500.to-purple-600,
+.from-purple-600.to-purple-700,
+.from-purple-500.to-purple-700 {
+  background-image: linear-gradient(120deg, #ff3b5c, #ff7a3d);
+}
+.bg-gradient-to-r.from-purple-50.to-white,
+.bg-gradient-to-r.from-amber-50.to-orange-50 {
+  background-image: linear-gradient(120deg, rgba(255, 45, 85, 0.1), rgba(255, 138, 61, 0.05));
+}
+
+/* Status tints tuned for dark glass */
+.bg-red-50,
+.bg-rose-50 {
+  background-color: rgba(248, 81, 73, 0.13);
+}
+.bg-red-100,
+.bg-rose-100 {
+  background-color: rgba(248, 81, 73, 0.2);
+}
+.bg-green-50,
+.bg-emerald-50 {
+  background-color: rgba(74, 222, 128, 0.12);
+}
+.bg-green-100,
+.bg-emerald-100 {
+  background-color: rgba(74, 222, 128, 0.18);
+}
+.bg-amber-50,
+.bg-orange-50 {
+  background-color: rgba(255, 194, 75, 0.12);
+}
+.bg-amber-100,
+.bg-orange-100 {
+  background-color: rgba(255, 194, 75, 0.18);
+}
+.bg-violet-50,
+.bg-violet-100 {
+  background-color: rgba(167, 139, 250, 0.14);
+}
+.bg-cyan-50,
+.bg-cyan-100 {
+  background-color: rgba(34, 211, 238, 0.12);
+}
+.border-red-200 {
+  border-color: rgba(248, 81, 73, 0.32);
+}
+.border-amber-200,
+.border-amber-100 {
+  border-color: rgba(255, 194, 75, 0.3);
+}
+.border-green-200 {
+  border-color: rgba(74, 222, 128, 0.3);
+}
+.text-red-500,
+.text-red-600,
+.text-red-700 {
+  color: #ff8080;
+}
+.text-green-600,
+.text-green-700 {
+  color: #5ee99b;
+}
+.text-emerald-600,
+.text-emerald-700 {
+  color: #6ee7b7;
+}
+.text-amber-500,
+.text-amber-600,
+.text-amber-700 {
+  color: #ffcf6b;
+}
+.text-orange-600,
+.text-orange-700 {
+  color: #ffab70;
+}
+.text-violet-500,
+.text-violet-600,
+.text-violet-700 {
+  color: #bda7ff;
+}
+.text-cyan-500,
+.text-cyan-600 {
+  color: #67e8f9;
+}
+.text-rose-600,
+.text-rose-700 {
+  color: #ff8fa3;
+}
+
+/* Hover variants mapped via exact class tokens */
+[class~="hover:bg-gray-50"]:hover,
+[class~="hover:bg-gray-100"]:hover,
+[class~="hover:bg-gray-50/50"]:hover,
+[class~="hover:bg-gray-50/60"]:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+[class~="hover:bg-gray-200"]:hover,
+[class~="hover:bg-gray-300"]:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+[class~="hover:bg-blue-50"]:hover,
+[class~="hover:bg-blue-100"]:hover,
+[class~="hover:bg-blue-50/40"]:hover,
+[class~="hover:bg-blue-50/60"]:hover,
+[class~="hover:bg-indigo-50"]:hover {
+  background-color: rgba(255, 45, 85, 0.16);
+}
+[class~="hover:bg-blue-500"]:hover,
+[class~="hover:bg-blue-600"]:hover {
+  background-color: #ff3b5c;
+}
+[class~="hover:text-blue-600"]:hover,
+[class~="hover:text-blue-700"]:hover,
+[class~="hover:text-indigo-600"]:hover,
+[class~="hover:text-indigo-700"]:hover {
+  color: #ff9dab;
+}
+[class~="hover:text-gray-600"]:hover,
+[class~="hover:text-gray-700"]:hover,
+[class~="hover:text-gray-800"]:hover,
+[class~="hover:text-gray-900"]:hover,
+[class~="hover:text-black"]:hover {
+  color: var(--text-1);
+}
+[class~="hover:border-blue-200"]:hover,
+[class~="hover:border-blue-300"]:hover,
+[class~="hover:border-indigo-300"]:hover {
+  border-color: rgba(255, 45, 85, 0.5);
+}
+[class~="hover:border-gray-300"]:hover,
+[class~="hover:border-gray-400"]:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+[class~="hover:bg-red-50"]:hover,
+[class~="hover:bg-red-100"]:hover {
+  background-color: rgba(248, 81, 73, 0.18);
+}
+[class~="hover:bg-green-50"]:hover {
+  background-color: rgba(74, 222, 128, 0.16);
+}
+[class~="group-hover:text-blue-600"]:hover,
+[class~="group-hover:text-blue-500"]:hover {
+  color: #ff9dab;
+}
+
+/* ---------- Form controls ---------- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+textarea,
+select {
+  color: var(--text-1);
+  caret-color: var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #6f7887;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  padding-right: 2rem;
+}
+
+select option,
+select optgroup {
+  background-color: #14141b;
+  color: #e9edf4;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: rgba(255, 45, 85, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 45, 85, 0.15);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+/* ---------- Scrollbar ---------- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------- Light theme ---------- */
+:is(html[data-theme="light"], [data-theme="light"]) {
+  color-scheme: light;
+  --background: #f6f4f6;
+  --foreground: #17161c;
+
+  --glass: rgba(255, 255, 255, 0.74);
+  --glass-strong: rgba(255, 255, 255, 0.94);
+  --glass-soft: rgba(20, 18, 26, 0.035);
+  --line: rgba(20, 18, 26, 0.1);
+  --line-strong: rgba(20, 18, 26, 0.16);
+
+  --text-1: #17161c;
+  --text-2: #3c4048;
+  --text-3: #6a7180;
+  /* 浅色模式下这两级灰字直接落在白底卡片上，需要保证 3:1 以上，否则弱提示与小标题会糊成一片 */
+  --text-4: #6e7787;
+  --text-5: #7f8795;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) * {
+  scrollbar-color: rgba(20, 18, 26, 0.22) transparent;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) ::selection {
+  background: rgba(255, 45, 85, 0.22);
+  color: #17161c;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .app-aurora {
+  background:
+    radial-gradient(80% 60% at 50% -10%, rgba(255, 45, 85, 0.1), transparent 70%),
+    radial-gradient(60% 50% at 100% 5%, rgba(255, 138, 61, 0.1), transparent 72%),
+    radial-gradient(70% 60% at 0% 100%, rgba(120, 60, 255, 0.07), transparent 72%),
+    #f6f4f6;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .app-aurora::before {
+  background: radial-gradient(circle, rgba(255, 45, 85, 0.2) 0%, rgba(255, 45, 85, 0.1) 24%, rgba(255, 45, 85, 0.04) 44%, transparent 66%);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .app-aurora::after {
+  background: radial-gradient(circle, rgba(255, 138, 61, 0.18) 0%, rgba(255, 138, 61, 0.09) 26%, rgba(255, 138, 61, 0.03) 46%, transparent 68%);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .app-aurora .grid-plane {
+  background-image: linear-gradient(rgba(20, 18, 26, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(20, 18, 26, 0.05) 1px, transparent 1px);
+  opacity: 0.4;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-panel {
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.74));
+  border-color: rgba(20, 18, 26, 0.08);
+  box-shadow: 0 30px 70px -34px rgba(31, 27, 45, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-bar {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(20, 18, 26, 0.08);
+  box-shadow: 0 18px 50px -26px rgba(31, 27, 45, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-soft {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(20, 18, 26, 0.08);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-field {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(20, 18, 26, 0.12);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-field:hover {
+  background: #fff;
+  border-color: rgba(20, 18, 26, 0.2);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-menu {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(20, 18, 26, 0.1);
+  box-shadow: 0 32px 80px -28px rgba(31, 27, 45, 0.28),
+    inset 0 1px 0 #fff;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .glass-tooltip {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(20, 18, 26, 0.1);
+  box-shadow: 0 22px 50px -22px rgba(31, 27, 45, 0.26),
+    inset 0 1px 0 #fff;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .brand-gradient-text {
+  background-image: linear-gradient(100deg, #17161c 8%, #6f2633 38%, #ff2d55 76%, #ff8a3d 100%);
+}
+
+/* 白色文字类在亮色下转为深色墨迹 */
+:is(html[data-theme="light"], [data-theme="light"]) .text-white {
+  color: #17161c;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/80"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/75"] {
+  color: rgba(23, 22, 28, 0.88);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/70"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/65"] {
+  color: rgba(23, 22, 28, 0.78);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/60"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/55"] {
+  color: rgba(23, 22, 28, 0.7);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/50"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/45"] {
+  color: rgba(23, 22, 28, 0.62);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/40"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/35"] {
+  color: rgba(23, 22, 28, 0.55);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/30"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/25"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/20"] {
+  color: rgba(23, 22, 28, 0.46);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-white"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="group-hover:text-white"]:hover {
+  color: #17161c;
+}
+
+/* 白色半透明表面在亮色下转为淡墨色叠层 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/90"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/95"] {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/70"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/80"] {
+  background-color: rgba(255, 255, 255, 0.84);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/50"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/60"] {
+  background-color: rgba(255, 255, 255, 0.6);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/10"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/20"] {
+  background-color: rgba(20, 18, 26, 0.06);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.02]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.03]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.035]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.04]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.05]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.06]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.07]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.08]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.09]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.1]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-white/[0.12]"] {
+  background-color: rgba(20, 18, 26, 0.05);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.06]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.07]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.08]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.09]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.1]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/[0.12]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/10"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/20"]:hover {
+  background-color: rgba(20, 18, 26, 0.07);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-white/50"]:hover {
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/10"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/[0.06]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/[0.07]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/[0.08]"] {
+  border-color: rgba(20, 18, 26, 0.1);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/20"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="border-white/25"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:border-white/25"]:hover {
+  border-color: rgba(20, 18, 26, 0.16);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="ring-white/15"] {
+  --tw-ring-color: rgba(20, 18, 26, 0.14);
+}
+
+/* 亮色下的纯白卡片与浅灰表面恢复 */
+:is(html[data-theme="light"], [data-theme="light"]) .bg-white {
+  background-color: #fff;
+}
+:is(html[data-theme="light"], [data-theme="light"]) main .bg-white.rounded-2xl,
+:is(html[data-theme="light"], [data-theme="light"]) main .bg-white.rounded-xl,
+:is(html[data-theme="light"], [data-theme="light"]) main .bg-white.rounded-3xl,
+:is(html[data-theme="light"], [data-theme="light"]) main .bg-white.rounded-lg {
+  background-image: none;
+  background-color: #fff;
+  box-shadow: 0 20px 46px -30px rgba(31, 27, 45, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+:is(html[data-theme="light"], [data-theme="light"]) .bg-gray-50,
+:is(html[data-theme="light"], [data-theme="light"]) .bg-gray-50\/80 {
+  background-color: rgba(20, 18, 26, 0.035);
+}
+:is(html[data-theme="light"], [data-theme="light"]) .bg-gray-100 {
+  background-color: rgba(20, 18, 26, 0.06);
+}
+:is(html[data-theme="light"], [data-theme="light"]) .bg-gray-200 {
+  background-color: rgba(20, 18, 26, 0.1);
+}
+:is(html[data-theme="light"], [data-theme="light"]) .bg-gray-300 {
+  background-color: rgba(20, 18, 26, 0.16);
+}
+
+/* 亮色下的品牌红提高对比度 */
+:is(html[data-theme="light"], [data-theme="light"]) .text-blue-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-blue-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-blue-700,
+:is(html[data-theme="light"], [data-theme="light"]) .text-indigo-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-indigo-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-indigo-700,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-blue-600"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-blue-700"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-indigo-600"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-indigo-700"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="group-hover:text-blue-600"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="group-hover:text-blue-500"]:hover {
+  color: #d81f45;
+}
+
+/* 亮色下把暗色主题的浅灰正文压深：暗色里 text-gray-700/300/200 是“亮字”，
+   直接放到白底卡片上会几乎看不见（设置页的卡片标题即属于此类） */
+:is(html[data-theme="light"], [data-theme="light"]) .text-gray-700 {
+  color: #374151;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-gray-300 {
+  color: var(--text-5);
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-gray-200 {
+  color: #3f4550;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-gray-700"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-gray-800"]:hover {
+  color: #17161c;
+}
+
+/* 亮色下把暗色主题的淡彩强调字压深，保证白底可读（与上方任意色值的处理保持一致） */
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-300,
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-700 {
+  color: #b3261e;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-rose-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-rose-700 {
+  color: #a0123f;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-amber-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-amber-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-amber-700 {
+  color: #8a5a00;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-orange-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-orange-700 {
+  color: #9a3412;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-green-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-green-700,
+:is(html[data-theme="light"], [data-theme="light"]) .text-emerald-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-emerald-700 {
+  color: #0f7a46;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-violet-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-violet-600,
+:is(html[data-theme="light"], [data-theme="light"]) .text-violet-700 {
+  color: #5b21b6;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-cyan-500,
+:is(html[data-theme="light"], [data-theme="light"]) .text-cyan-600 {
+  color: #0b6b6b;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff2d55]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff8a9a]"] {
+  color: #c01c3f;
+}
+
+/* 亮色下品牌色底上的文字保持白色，避免“浅色文字重映射”误伤 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-blue-500"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-blue-600"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-blue-600"][class~="text-white"]:hover {
+  color: #fff;
+}
+
+/* 红色危险操作按钮（免费版风控横幅「打开验证窗口」）同理，亮色下文字必须留在白字 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-red-600"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-red-700"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-red-700"][class~="text-white"]:hover {
+  color: #fff;
+}
+
+/* 亮色底上白字需要更深的品牌红，否则主按钮文字（如「保存配置」）只有 3.6:1 */
+:is(html[data-theme="light"], [data-theme="light"]) .bg-blue-500,
+:is(html[data-theme="light"], [data-theme="light"]) .bg-blue-600,
+:is(html[data-theme="light"], [data-theme="light"]) .primary-cta {
+  background-color: #d11d42;
+  background-image: linear-gradient(120deg, #c81b3f, #e02a4e);
+}
+
+/* 亮色下表单与滚动条 */
+:is(html[data-theme="light"], [data-theme="light"]) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+:is(html[data-theme="light"], [data-theme="light"]) textarea,
+:is(html[data-theme="light"], [data-theme="light"]) select {
+  color: var(--text-1);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) input::placeholder,
+:is(html[data-theme="light"], [data-theme="light"]) textarea::placeholder {
+  color: #6a6472;
+}
+
+/* 亮色下把暗色主题的浅色强调字压深，保证可读 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff9aa8]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff9aa8]/70"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff8b9c]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff6b7f]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff7d90]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff9dab]"] {
+  color: #c01c3f;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff8080]"] {
+  color: #b3261e;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ffcf6b]"] {
+  color: #8a5a00;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#8df0b7]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#5ee99b]"] {
+  color: #0f7a46;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#9df6f6]"] {
+  color: #0b6b6b;
+}
+
+/* ---------- 亮色主题：图文创作流程补丁 ---------- */
+
+/* 图创页面根容器写死的近白底色（text-[#e8e8f0]）会被子元素继承，亮色下转为深色墨迹 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#e8e8f0]"] {
+  color: #17161c;
+}
+
+/* antd 风格状态徽章与统计图标的写死亮色压深（生成步骤徽章 / 历史统计圆图标） */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#1890FF]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#69b7ff]"] {
+  color: #0958d9;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#52C41A]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#95de64]"] {
+  color: #389e0d;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#FF4D4F]"] {
+  color: #b3261e;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ffa940]"] {
+  color: #8a5a00;
+}
+
+/* 品牌粉红系强调字/悬停字压深（大纲徽章、复制按钮 hover、删除 hover、页眉徽标） */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff6b8a]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff6b8a]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff5c7c]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff5c7c]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="group-hover:text-[#ff5c7c]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ff8aa1]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff7875]"]:hover {
+  color: #c01c3f;
+}
+
+/* antd 100-300 系浅色提示字（错误/警告/成功横幅）压深，否则白底上几乎看不见 */
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-100,
+:is(html[data-theme="light"], [data-theme="light"]) .text-red-200,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-red-200/70"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-red-300"]:hover {
+  color: #b3261e;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-amber-200,
+:is(html[data-theme="light"], [data-theme="light"]) .text-amber-300,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-amber-300/80"] {
+  color: #8a5a00;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-emerald-200,
+:is(html[data-theme="light"], [data-theme="light"]) .text-emerald-300 {
+  color: #0f7a46;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-orange-300 {
+  color: #9a3412;
+}
+:is(html[data-theme="light"], [data-theme="light"]) .text-sky-300 {
+  color: #0369a1;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-white/70"]:hover {
+  color: rgba(23, 22, 28, 0.78);
+}
+
+/* 品牌红/错误红实底上的文字保持白色（步骤条当前项、重试按钮、错误图标、悬停变红按钮）；
+   主按钮 primary-cta 在亮色下已压成深品牌红，白字对比约 5:1，优于墨色字 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-[#ff2d55]"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-[#ff4d4f]"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:bg-[#ff2d55]"][class~="hover:text-white"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) .primary-cta {
+  color: #fff;
+}
+
+/* 图片上的黑色半透明浮层内文字保持白色（预览遮罩、封面状态角标、页码角标、删除按钮） */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/30"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/50"][class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/50"] [class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/50"] [class~="text-white/90"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/40"] [class~="text-white"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/65"] [class~="text-white/65"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/65"] [class~="text-white/70"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-black/70"][class~="text-white"] {
+  color: #fff;
+}
+
+/* 图片占位的深灰浮层（bg-[#1e1e1e]/80）内主色字改用亮粉，避免深红压深后不可见 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-[#1e1e1e]/80"] [class~="text-[#ff2d55]"] {
+  color: #ff6b8a;
+}
+
+/* ---------- 亮色主题：补漏（提示词页 / 设置页） ---------- */
+/* 高透明度白字（/85 /90 /95）之前未覆盖，亮色下保持纯白在白玻璃上看不见 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/85"] {
+  color: rgba(23, 22, 28, 0.86);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/90"] {
+  color: rgba(23, 22, 28, 0.92);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-white/95"] {
+  color: rgba(23, 22, 28, 0.96);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-white/55"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-white/80"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-white/85"]:hover {
+  color: rgba(23, 22, 28, 0.84);
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff8b9c]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff9aa8]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff8080]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) [class~="hover:text-[#ff9dab]"]:hover,
+:is(html[data-theme="light"], [data-theme="light"]) .group:hover [class~="group-hover:text-[#ff9aa8]"] {
+  color: #c01c3f;
+}
+
+/* 提示词分组徽章与设置页提示用的淡彩 hex 压深（原先只有少量色值有 remap） */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#ffcf70]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#fdba74]"] {
+  color: #8a5a00;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#c4b5fd]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#a5b4fc]"] {
+  color: #5b21b6;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#93c5fd]"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#7dd3fc]"] {
+  color: #1d4ed8;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#5eead4]"] {
+  color: #0f766e;
+}
+:is(html[data-theme="light"], [data-theme="light"]) [class~="text-[#f0abfc]"] {
+  color: #a21caf;
+}
+
+/* 提示词/资产页深色 toast 与设置页底部保存条：亮色下换成浅色玻璃面，内部重映射后的墨字才可读 */
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-[#1a1522]/90"],
+:is(html[data-theme="light"], [data-theme="light"]) [class~="bg-[#1a1522]/95"] {
+  background-color: rgba(255, 255, 255, 0.96);
+  border-color: rgba(28, 25, 40, 0.12);
+  box-shadow: 0 18px 44px -18px rgba(31, 27, 45, 0.35);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236a7180' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) select option,
+:is(html[data-theme="light"], [data-theme="light"]) select optgroup {
+  background-color: #fff;
+  color: #17161c;
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) ::-webkit-scrollbar-thumb {
+  background: rgba(20, 18, 26, 0.2);
+}
+:is(html[data-theme="light"], [data-theme="light"]) ::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 18, 26, 0.32);
+}
+
+/* ---------- 亮色主题：新玻璃元素适配 ---------- */
+:is(html[data-theme="light"], [data-theme="light"]) .brand-logo-wrap::before {
+  background: radial-gradient(circle, rgba(255, 45, 85, 0.16) 0%, rgba(255, 45, 85, 0.05) 45%, transparent 72%);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .brand-logo {
+  filter: drop-shadow(0 2px 5px rgba(31, 27, 45, 0.22));
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .brand-logo:hover {
+  filter: drop-shadow(0 2px 5px rgba(31, 27, 45, 0.22))
+    drop-shadow(0 0 10px rgba(255, 45, 85, 0.35));
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .hover-sheen::after {
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 45, 85, 0.06) 50%, transparent 68%);
+}
+
+:is(html[data-theme="light"], [data-theme="light"]) .text-shimmer {
+  background: linear-gradient(100deg, var(--text-1) 30%, #6b6474 50%, var(--text-1) 70%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+}

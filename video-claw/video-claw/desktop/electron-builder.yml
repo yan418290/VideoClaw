@@ -1,0 +1,56 @@
+appId: com.videoclaw.desktop
+productName: VideoClaw
+directories:
+  output: release
+  buildResources: build
+# 主进程只有 main.js + package.json，产物体积大头在 extraResources
+files:
+  - main.js
+  - package.json
+extraResources:
+  # CI 先把 PyInstaller onedir 产物放到 ../backend-dist，
+  # Next standalone 产物放到 ../frontend-dist，再执行 electron-builder
+  - from: ../backend-dist
+    to: backend
+  - from: ../frontend-dist
+    to: frontend
+publish:
+  provider: github
+  releaseType: release
+
+win:
+  # 未签名安装包会有 SmartScreen 提示（可接受）；申请证书后在 CI 注入
+  # CSC_LINK / CSC_KEY_PASSWORD 即可自动签名。
+  verifyUpdateCodeSignature: false
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: VideoClaw-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  # 差量更新：electron-builder 会同时产出 .blockmap，
+  # electron-updater 用它做真差量下载
+  differentialPackage: true
+  artifactName: VideoClaw-Setup-${version}-${arch}.${ext}
+
+mac:
+  # 每个架构独立产物；mac 自动更新走 zip（全量下载，但只替换程序目录，
+  # userData 数据保留）。签名/公证：CI 有 APPLE_ID 等 secrets 时自动启用。
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  category: public.app-category.graphics-design
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  artifactName: VideoClaw-${version}-${arch}.${ext}
+dmg:
+  writeUpdateInfo: true
+  artifactName: VideoClaw-${version}-${arch}.dmg
+zip:
+  artifactName: VideoClaw-${version}-${arch}.zip

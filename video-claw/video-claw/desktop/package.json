@@ -1,0 +1,19 @@
+{
+  "name": "videoclaw-desktop",
+  "productName": "VideoClaw",
+  "version": "0.1.0",
+  "description": "VideoClaw 桌面版",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  }
+}

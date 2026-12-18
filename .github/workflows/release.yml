@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  APP_DIR: video-claw/video-claw
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win-x64
+          - os: macos-13
+            platform: mac-x64   # Intel
+          - os: macos-14
+            platform: mac-arm64 # Apple Silicon
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build backend (PyInstaller onedir)
+        working-directory: ${{ env.APP_DIR }}/backend
+        run: |
+          uv sync --frozen
+          uv pip install pyinstaller
+          uv run pyinstaller backend.spec --noconfirm --distpath ../backend-dist
+
+      - name: Build frontend (Next standalone)
+        working-directory: ${{ env.APP_DIR }}/frontend
+        run: |
+          npm ci
+          npm run build
+          # standalone 目录只含 server.js + 精简 node_modules，静态资源需补拷
+          rm -rf ../frontend-dist
+          mkdir -p ../frontend-dist
+          cp -r .next/standalone/. ../frontend-dist/
+          mkdir -p ../frontend-dist/.next
+          cp -r .next/static ../frontend-dist/.next/static
+          cp -r public ../frontend-dist/public
+
+      - name: Build Electron app
+        working-directory: ${{ env.APP_DIR }}/desktop
+        env:
+          # macOS 签名/公证（仓库 secrets 配置后自动生效；未配置则产出未签名包）
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          npm install
+          npm run dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: |
+            ${{ env.APP_DIR }}/desktop/release/*.exe
+            ${{ env.APP_DIR }}/desktop/release/*.dmg
+            ${{ env.APP_DIR }}/desktop/release/*.zip
+            ${{ env.APP_DIR }}/desktop/release/*.blockmap
+            ${{ env.APP_DIR }}/desktop/release/latest*.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/release-win-x64/*
+            artifacts/release-mac-x64/*
+            artifacts/release-mac-arm64/*
+          generate_release_notes: true
