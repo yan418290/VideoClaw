@@ -65,6 +65,7 @@ jobs:
         env:
           # macOS 签名/公证（仓库 secrets 配置后自动生效；未配置则产出未签名包）
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' && 'true' || 'false' }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -72,7 +73,13 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           npm install
-          npm run dist
+          if [ "${{ matrix.os }}" = "macos-13" ]; then
+            npm run dist -- --mac --x64
+          elif [ "${{ matrix.os }}" = "macos-15" ]; then
+            npm run dist -- --mac --arm64
+          else
+            npm run dist
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
