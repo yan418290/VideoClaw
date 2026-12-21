@@ -24,11 +24,16 @@ jobs:
         include:
           - os: windows-latest
             platform: win-x64
+            py_arch: 'x64'          # setup-python 装机架构
+            pyarch: ''              # 非空时走 Rosetta 交叉构建
           - os: macos-15
-            platform: mac-x64   # Intel 产物：arm64 runner + Rosetta x64 Python 交叉构建（macos-13 容量受限）
+            platform: mac-x64       # Intel 产物：arm64 runner + Rosetta x64 Python 交叉构建（macos-13 容量受限）
+            py_arch: 'x64'
             pyarch: 'x86_64'
           - os: macos-15
-            platform: mac-arm64 # Apple Silicon
+            platform: mac-arm64     # Apple Silicon
+            py_arch: 'arm64'
+            pyarch: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,8 +42,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          # mac-x64：在 arm64 runner 上装 x64 CPython（Rosetta），供 PyInstaller 交叉构建
-          architecture: ${{ matrix.pyarch == 'x86_64' && 'x64' || 'arm64' }}
+          architecture: ${{ matrix.py_arch }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
