@@ -40,6 +40,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
+        with:
+          version: latest # 需支持 `uv python install --arch`（交叉构建 mac-x64）
 
       - name: Build backend (PyInstaller onedir)
         working-directory: ${{ env.APP_DIR }}/backend
