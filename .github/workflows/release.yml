@@ -45,8 +45,8 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/backend
         run: |
           if [ -n "${{ matrix.pyarch }}" ]; then
-            uv python install ${{ matrix.pyarch }}
-            uv sync --frozen --python ${{ matrix.pyarch }}
+            uv python install 3.12 --arch ${{ matrix.pyarch }}
+            uv sync --frozen --python 3.12
           else
             uv sync --frozen
           fi
