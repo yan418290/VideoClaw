@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowRight, Clapperboard, Clock, Loader2, RefreshCw, X, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { notifyError } from '@/lib/notify';
@@ -10,8 +11,6 @@ import { statusText } from './pipelineTaskHelpers';
 
 type TalkHistorySectionProps = {
   tasks: PipelineTask[];
-  task: PipelineTask | null;
-  setTask: (task: PipelineTask) => void;
   manageMode: boolean;
   setManageMode: (update: boolean | ((prev: boolean) => boolean)) => void;
   loadingHistory: boolean;
@@ -24,8 +23,6 @@ type TalkHistorySectionProps = {
 
 export default function TalkHistorySection({
   tasks,
-  task,
-  setTask,
   manageMode,
   setManageMode,
   loadingHistory,
@@ -35,6 +32,7 @@ export default function TalkHistorySection({
   deletingId,
   cancellingId,
 }: TalkHistorySectionProps) {
+  const router = useRouter();
   if (!tasks.length) return null;
 
   return (
@@ -65,11 +63,13 @@ export default function TalkHistorySection({
               return (
                 <div
                   key={item.task_id}
-                  onClick={() => !manageMode && setTask(item)}
+                  onClick={() => {
+                    if (manageMode || ['failed', 'cancelled'].includes(item.status)) return;
+                    router.push(`/pipelines/talk-explainer/editor?task=${item.task_id}`);
+                  }}
                   className={clsx(
                     'group rounded-xl border bg-white p-4 text-left transition-all hover:border-blue-300 ',
-                    manageMode ? 'cursor-default' : 'cursor-pointer',
-                    task?.task_id === item.task_id ? 'border-blue-300 ring-2 ring-blue-50' : 'border-white/10',
+                    manageMode || ['failed', 'cancelled'].includes(item.status) ? 'cursor-default' : 'cursor-pointer',
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">

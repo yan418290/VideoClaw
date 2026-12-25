@@ -21,7 +21,9 @@ from html import escape
 from typing import Any, Dict, List, Optional
 
 from config import Config
-from core.cost_tracker import record_llm
+from config import settings as app_settings
+from models.file_reader import FileReader
+from models.llm_client import LLM
 
 from . import utils
 from .storage import append_artifact, update_task
@@ -45,9 +47,10 @@ RATIO_ALIASES = {
     "1x1": "1:1",
     "方形": "1:1",
 }
-DEFAULT_ACCENT = "#4a7dff"
+DEFAULT_ACCENT = "#e0453a"
+FALLBACK_ACCENT_PALETTE = ["#e0453a", "#d9480f", "#c2255c", "#6741d9", "#0b7285", "#2b8a3e", "#b45309"]
 DEFAULT_BRAND = "口播讲解"
-DEFAULT_VOICE = "zh-CN-YunjianNeural"
+DEFAULT_VOICE = "mimo_default"
 FPS = 20
 # 中文口播大致语速（字/秒），用于没有音频时估算时长
 CHARS_PER_SECOND = 4.2
@@ -63,19 +66,34 @@ def _normalize_ratio(value: Any) -> str:
     return RATIO_ALIASES.get(text, "16:9")
 
 
-def _normalize_accent(value: Any) -> str:
+def _parse_hex_color(value: Any) -> str:
     text = str(value or "").strip()
     if not text:
-        return DEFAULT_ACCENT
+        return ""
     if not text.startswith("#"):
         text = "#" + text
     if len(text) not in (4, 7):
-        return DEFAULT_ACCENT
+        return ""
     try:
         int(text[1:], 16)
     except ValueError:
-        return DEFAULT_ACCENT
+        return ""
     return text
+
+
+def _normalize_accent(value: Any) -> str:
+    return _parse_hex_color(value) or DEFAULT_ACCENT
+
+
+def _resolve_accent_color(user_color: Any, ai_color: Any, topic: str) -> str:
+    explicit = _parse_hex_color(user_color)
+    if explicit:
+        return explicit
+    picked = _parse_hex_color(ai_color)
+    if picked:
+        return picked
+    seed = str(topic or "").strip()
+    return FALLBACK_ACCENT_PALETTE[sum(ord(ch) for ch in seed) % len(FALLBACK_ACCENT_PALETTE)]
 
 
 def _hex_to_rgb(color: str) -> tuple[int, int, int]:
@@ -100,6 +118,25 @@ def _clean_text(value: Any, limit: int = 0) -> str:
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
+
+
+def _merge_attachments(text: str, files: Any) -> str:
+    """把上传附件（Word/TXT/MD/PDF）的正文并入讲解文本；只接受 TEMP_DIR 下的文件名。"""
+    if isinstance(files, str):
+        files = [files]
+    for raw in files or []:
+        name = os.path.basename(str(raw or "").strip())
+        full_path = os.path.join(app_settings.TEMP_DIR, name)
+        if not name or not os.path.isfile(full_path):
+            logger.warning("Skip missing talk attachment: %s", raw)
+            continue
+        content = FileReader.extract_text(full_path)[:6000]
+        if not content:
+            continue
+        display_name = name.split("_", 1)[-1] if "_" in name else name
+        fragment = FileReader.format_as_prompt(display_name, content)
+        text = f"{text}\n\n{fragment}" if text else fragment
+    return text
 
 
 def _resolve_image_uri(path: str) -> str:
@@ -141,26 +178,34 @@ def _build_prompt(params: Dict[str, Any], duration: int, ratio: str, image_count
 
 改写要求：把书面化的文章改写成适合口播的口语表达，保留核心信息与逻辑，不照抄原文，不添加原文没有的事实。
 """
-    return f"""你是资深口播讲解视频编导，请为主题创作一支 {duration} 秒的口播讲解分镜方案。
+    duration_line = (
+        f"讲解总时长约 {duration} 秒。"
+        if duration
+        else "讲解总时长由你根据内容自行决定（建议 30–90 秒），每个分镜给出预估时长。"
+    )
+    return f"""你是资深口播讲解视频编导，请为主题创作一支口播讲解分镜方案。
 
 讲解主题：{params.get("topic") or "未命名主题"}
-目标受众：{params.get("audience") or "普通观众"}
-讲解语气：{params.get("tone") or "自然、专业、有亲和力"}
+目标受众：{_clean_text(params.get("audience")) or "未设置（请根据主题自行判断）"}
+讲解语气：{_clean_text(params.get("tone")) or "未设置（请根据主题自行选择）"}
+品牌主色：{_clean_text(params.get("accent_color")) or "未设置（请根据主题调性和内容，自行选择最合适的主色）"}
 用户提供的口播稿（可能为空）：{params.get("narration") or "无，请你创作"}
 {source_block}
 画幅：{ratio}
 可用参考图数量：{image_count}
 
 创作要求：
-1. 分镜数量 4-8 个，讲解总时长约 {duration} 秒。
+1. 分镜数量 4-8 个，{duration_line}
 2. 每个分镜都要有口语化的解说词 narration，长度 40-90 字，读起来约 6-15 秒，前后衔接自然。
 3. 第一个分镜是吸引注意的开场钩子，最后一个分镜做总结或行动号召。
 4. 每个分镜给出标题（不超过 14 字）、1-3 个关键词、预估时长（秒）。
 5. image 字段为参考图下标，从 0 开始；没有参考图时统一填 0。
-6. 只输出一个 JSON 对象，不要 markdown 代码块，不要任何解释：
+6. accent_color 返回 6 位十六进制颜色；用户未指定品牌主色时由你根据主题调性自行决定；用户已指定时必须原样返回。
+7. 只输出一个 JSON 对象，不要 markdown 代码块，不要任何解释：
 {{
   "title": "视频标题（不超过 20 字）",
   "summary": "一句话简介（不超过 30 字）",
+  "accent_color": "#RRGGBB",
   "shots": [
     {{
       "title": "分镜标题",
@@ -173,40 +218,30 @@ def _build_prompt(params: Dict[str, Any], duration: int, ratio: str, image_count
 }}"""
 
 
-def _chat(prompt: str, params: Dict[str, Any]) -> str:
-    api_key = (Config.TALK_EXPLAINER_API_KEY or "").strip()
-    if not api_key:
-        raise RuntimeError("尚未配置口播讲解的 API Key，请前往「设置 → 创作智能体 API 配置 → 口播讲解」填写后重试。")
-    base_url = (Config.TALK_EXPLAINER_BASE_URL or "").strip()
-    model = (Config.TALK_EXPLAINER_MODEL or "").strip() or "gpt-4o-mini"
-
-    try:
-        import httpx
-        from openai import OpenAI
-    except ImportError as exc:  # pragma: no cover
-        raise RuntimeError("缺少 openai 依赖，无法调用口播讲解智能体。") from exc
-
-    kwargs: Dict[str, Any] = {"api_key": api_key, "timeout": 180}
-    if base_url:
-        kwargs["base_url"] = base_url
-    proxy = Config.provider_proxy("openai")
-    if proxy:
-        kwargs["http_client"] = httpx.Client(proxy=proxy, timeout=180)
-
-    client = OpenAI(**kwargs)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": "你是专业的口播讲解视频编导，只输出严格 JSON。"},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0.8,
+def _chat(prompt: str, params: Dict[str, Any], image_urls: Optional[List[str]] = None) -> str:
+    """走全项目统一的模型路由（免费版 > 全局 API > 智能体单独配置），并支持传入参考图。"""
+    model = Config.resolve_model((Config.TALK_EXPLAINER_MODEL or "").strip() or "deepseek-v4-pro", "text")
+    legacy_keys = any(
+        getattr(Config, name, "")
+        for name in (
+            "GEMINI_API_KEY",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "DASHSCOPE_API_KEY",
+            "ARK_API_KEY",
+            "ZHIPU_API_KEY",
+            "MINIMAX_API_KEY",
+            "HUNYUAN_API_KEY",
+            "STEPFUN_API_KEY",
+        )
     )
-    content = (response.choices[0].message.content or "").strip()
+    if not Config.get_model_route(model, "text") and not legacy_keys:
+        raise RuntimeError(
+            "尚未配置可用的文本模型 API Key，请前往「设置 → 全局 API 配置」或「口播讲解单独配置」填写后重试，也可启用免费版。"
+        )
+    content = (LLM().query(prompt, image_urls=list(image_urls or []), model=model) or "").strip()
     if not content:
         raise RuntimeError("口播讲解智能体返回了空内容，请稍后重试。")
-
-    record_llm(model, prompt, content)
     params["_llm_model"] = model
     return content
 
@@ -298,7 +333,7 @@ def _fallback_storyboard(params: Dict[str, Any], duration: int) -> Dict[str, Any
     return {"title": f"{topic}快速讲解", "summary": f"用一支短讲解说清{topic}", "shots": shots}
 
 
-def _normalize_storyboard(raw: Dict[str, Any], params: Dict[str, Any], duration: int, image_count: int) -> Dict[str, Any]:
+def _normalize_storyboard(raw: Dict[str, Any], params: Dict[str, Any], duration: Optional[int], image_count: int) -> Dict[str, Any]:
     topic = _clean_text(params.get("topic"), 40) or "口播讲解"
     shots_raw = raw.get("shots") if isinstance(raw.get("shots"), list) else []
     shots: List[Dict[str, Any]] = []
@@ -334,11 +369,13 @@ def _normalize_storyboard(raw: Dict[str, Any], params: Dict[str, Any], duration:
         })
 
     if not shots:
-        return _normalize_storyboard(_fallback_storyboard(params, duration), params, duration, image_count)
+        base_duration = duration or 60
+        return _normalize_storyboard(_fallback_storyboard(params, base_duration), params, base_duration, image_count)
 
     return {
         "title": _clean_text(raw.get("title"), 24) or f"{topic}口播讲解",
         "summary": _clean_text(raw.get("summary"), 36),
+        "accent_color": _clean_text(raw.get("accent_color"), 20),
         "shots": shots,
     }
 
@@ -659,7 +696,7 @@ def _render_shot_clip(
                 for frame_index in range(frame_count):
                     progress = frame_index / max(1, frame_count - 1)
                     page.evaluate(
-                        "(t) => document.documentElement.style.setProperty('--t', String(t))",
+                        "(t) => document.body.style.setProperty('--t', String(t))",
                         progress,
                     )
                     page.screenshot(
@@ -669,7 +706,8 @@ def _render_shot_clip(
                         quality=92,
                     )
                 if poster_path:
-                    shutil.copy2(os.path.join(frame_dir, "frame_00001.jpg"), poster_path)
+                    poster_index = min(frame_count - 1, max(0, int(round((frame_count - 1) * 0.7))))
+                    shutil.copy2(os.path.join(frame_dir, f"frame_{poster_index + 1:05d}.jpg"), poster_path)
             finally:
                 browser.close()
 
@@ -822,18 +860,20 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
     if not topic:
         raise ValueError("请填写讲解主题。")
     audience = _clean_text(params.get("audience"), 200)
-    tone = _clean_text(params.get("tone"), 120) or "自然、专业、有亲和力"
+    tone = _clean_text(params.get("tone"), 120)
     user_script = _clean_text(params.get("narration"), 4000)
     source_text = _clean_text(params.get("source_text"), 6000)
-    accent = _normalize_accent(params.get("accent_color"))
+    source_text = _merge_attachments(source_text, params.get("attachment_files"))
+    raw_accent = _clean_text(params.get("accent_color"), 20)
+    accent = ""
     ratio = _normalize_ratio(params.get("ratio"))
     width, height = SIZE_PRESETS[ratio]
 
     try:
-        duration = int(float(params.get("duration") or 60))
+        raw_duration = params.get("duration")
+        duration = int(_clamp(float(raw_duration), 15, 300)) if raw_duration not in (None, "") else None
     except (TypeError, ValueError):
-        duration = 60
-    duration = int(_clamp(duration, 15, 300))
+        duration = None
 
     raw_refs = params.get("references") or []
     if isinstance(raw_refs, str):
@@ -846,8 +886,9 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
     bgm_path = str(params.get("bgm_path") or "").strip()
     brand_name = _clean_text(params.get("brand_name"), 30) or DEFAULT_BRAND
 
-    tts_provider = str(params.get("tts_provider") or "edge").strip() or "edge"
+    tts_provider = str(params.get("tts_provider") or "mimo").strip() or "mimo"
     tts_voice = str(params.get("tts_voice") or DEFAULT_VOICE).strip() or DEFAULT_VOICE
+    tts_model = str(params.get("tts_model") or "").strip() or None
     try:
         tts_speed = float(params.get("tts_speed") or 1.0)
     except (TypeError, ValueError):
@@ -891,6 +932,7 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
     # 2. 生成口播稿与分镜
     incoming = params.get("storyboard")
     use_incoming = isinstance(incoming, dict) and isinstance(incoming.get("shots"), list) and bool(incoming["shots"])
+    llm_warning = ""
     if use_incoming:
         update_task(task_id, progress=12, message="正在应用分镜编辑器中的方案")
         storyboard_raw = incoming
@@ -911,23 +953,25 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
                 "narration": user_script,
                 "source_text": source_text,
                 "brand_name": brand_name,
+                "accent_color": raw_accent,
             },
             duration,
             ratio,
             len(image_uris),
         )
         try:
-            raw_text = await utils.run_blocking(_chat, prompt, params)
+            raw_text = await utils.run_blocking(_chat, prompt, params, image_uris)
             storyboard_raw = _parse_storyboard(raw_text)
         except Exception as exc:
             logger.exception("Talk explainer agent failed; falling back to built-in script")
-            update_task(task_id, message=f"智能体调用失败，使用内置口播稿：{exc}")
+            llm_warning = f"智能体生成分镜失败，已退回内置口播稿：{exc}"
+            update_task(task_id, message=llm_warning)
             if source_text:
                 storyboard_raw = _script_to_storyboard(source_text, topic)
             else:
                 storyboard_raw = _fallback_storyboard(
                     {"topic": topic, "audience": audience},
-                    duration,
+                    duration or 60,
                 )
 
     storyboard = _normalize_storyboard(
@@ -936,7 +980,23 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
         duration,
         len(image_uris),
     )
+    accent = _resolve_accent_color(raw_accent, storyboard.get("accent_color"), topic)
     shots = storyboard["shots"]
+    planned_total = sum(max(1.5, float(shot.get("duration") or 0)) for shot in shots) or float(duration or 60)
+    duration = round(planned_total, 2) if duration is None else duration
+    source_label = (
+        "分镜编辑器"
+        if use_incoming
+        else (
+            "用户口播稿"
+            if user_script
+            else (
+                "文章改写"
+                if source_text
+                else (f"智能体 {params.get('_llm_model')}" if params.get("_llm_model") else "内置模板")
+            )
+        )
+    )
 
     brief_path = os.path.join(output_dir, "brief.md")
     brief_lines = [
@@ -944,12 +1004,12 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
         "",
         f"- 主题：{topic}",
         f"- 画幅：{ratio}（{width}x{height}）",
-        f"- 目标时长：{duration}s",
-        f"- 目标受众：{audience or '普通观众'}",
-        f"- 讲解语气：{tone}",
+        f"- 时长：{duration}s",
+        f"- 目标受众：{audience or '未设置'}",
+        f"- 讲解语气：{tone or '未设置'}",
         f"- 配音：{tts_provider} / {tts_voice}（{tts_speed}x）",
         f"- 视频素材：{len(local_videos)} 段",
-        f"- 分镜来源：{'分镜编辑器' if use_incoming else ('用户口播稿' if user_script else ('文章改写' if source_text else ('智能体 ' + str(params.get('_llm_model')) if params.get('_llm_model') else '内置模板')))}",
+        f"- 分镜来源：{source_label}",
         "",
         "## 简介",
         "",
@@ -964,7 +1024,6 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
     progress_start = 0.0
     total_chars = sum(len(shot["narration"]) for shot in shots) or 1
     total_shots = len(shots)
-    planned_total = sum(max(1.5, float(shot.get("duration") or 0)) for shot in shots) or float(duration)
 
     for index, shot in enumerate(shots, start=1):
         progress = 18 + int((index - 1) / max(1, total_shots) * 58)
@@ -979,6 +1038,7 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
                 provider=tts_provider,
                 voice=tts_voice,
                 speed=tts_speed,
+                model=tts_model,
             )
         except Exception:
             voiced = False
@@ -1121,6 +1181,7 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
             "title": storyboard.get("title") or topic,
             "summary": storyboard.get("summary") or "",
             "topic": topic,
+            "brand_color": accent,
             "ratio": ratio,
             "resolution": f"{width}x{height}",
             "duration": round(float(final_duration or duration), 2),
@@ -1135,6 +1196,7 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
         "title": storyboard.get("title") or f"{topic}口播讲解",
         "summary": storyboard.get("summary") or "",
         "topic": topic,
+        "brand_color": accent,
         "ratio": ratio,
         "resolution": f"{width}x{height}",
         "duration": round(float(final_duration or duration), 2),
@@ -1145,6 +1207,8 @@ async def run(task_id: str, params: Dict[str, Any]) -> tuple[Dict[str, Any], Lis
         "shots": shot_records,
         "has_voice": any(record["voiced"] for record in shot_records),
         "bgm": bool(local_bgm),
+        "storyboard_source": source_label,
+        "warning": llm_warning,
     }
 
     artifacts = [

@@ -26,9 +26,9 @@ class StandardPipelineRequest(BaseModel):
     subtitle_template_fields: Optional[Dict[str, str]] = None
     template_media_kind: Literal["image", "video"] = "image"
     video_duration: int = 5
-    tts_provider: str = "edge"
-    tts_model: str = ""
-    tts_voice: str = "zh-CN-YunjianNeural"
+    tts_provider: str = "mimo"
+    tts_model: str = "mimo-v2.5-tts"
+    tts_voice: str = "mimo_default"
     tts_speed: float = 1.0
     negative_prompt: Optional[str] = None
     watermark: Optional[bool] = None
@@ -63,9 +63,9 @@ class DigitalHumanPipelineRequest(BaseModel):
     video_ratio: str = "9:16"
     video_resolution: Optional[str] = None
     resolution: Optional[str] = None
-    tts_provider: str = "edge"
-    tts_model: str = ""
-    tts_voice: str = "zh-CN-YunjianNeural"
+    tts_provider: str = "mimo"
+    tts_model: str = "mimo-v2.5-tts"
+    tts_voice: str = "mimo_default"
     tts_speed: float = 1.0
     negative_prompt: Optional[str] = None
     watermark: Optional[bool] = None
@@ -102,28 +102,55 @@ class ProductPromoPipelineRequest(BaseModel):
     target_audience: Optional[str] = None
     tone: Optional[str] = None
     cta: Optional[str] = None
-    brand_color: str = "#4a7dff"
-    brand_name: str = "黑虎AI创作台"
+    brand_color: Optional[str] = None
+    brand_name: Optional[str] = None
     ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration: int = Field(default=24, ge=10, le=60)
+    duration: Optional[int] = Field(None, ge=10, le=120)
     product_images: list[str] = Field(default_factory=list)
+    # 上传的产品资料附件（Word/TXT/MD/PDF），由后端提取正文并入产品描述
+    attachment_files: list[str] = Field(default_factory=list)
     bgm_path: Optional[str] = None
+    # huashu-motion 视觉模板（auto 或不填由导演智能体按产品/描述选择）
+    template: Optional[str] = None
+    # huashu-motion 曲库曲目 id（auto、不填或上传了自有配乐时走自动合成）
+    music_track: Optional[str] = None
+    # 旁白配音：默认开，使用「设置 → 语音合成」的配置；false 关闭
+    narration: Optional[bool] = None
     # 分镜编辑器回传的分镜方案；提供后跳过智能体生成，直接按该分镜重渲染
     storyboard: Optional[Dict[str, Any]] = None
 
 
 class ProductPromoPreviewRequest(BaseModel):
-    shot: Dict[str, Any]
+    # huashu-motion 模板整片预览：落盘预览工程，返回可播放的预览 URL
+    storyboard: Dict[str, Any]
     product_images: list[str] = Field(default_factory=list)
-    brand_color: str = "#4a7dff"
-    brand_name: str = "黑虎AI创作台"
+    brand_color: str = ""
+    brand_name: str = ""
+    product_name: str = ""
+    product_description: str = ""
+    tone: str = ""
+    cta: str = ""
     ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    progress_start: float = 0.0
-    progress_end: float = 1.0
+    duration: Optional[int] = None
+    template: Optional[str] = None
 
 
 class ProductPromoThumbnailRequest(BaseModel):
     paths: list[str] = Field(default_factory=list)
+
+
+class ProductPromoReviseRequest(BaseModel):
+    instruction: str
+    storyboard: Dict[str, Any]
+    product_name: Optional[str] = None
+    product_description: Optional[str] = None
+    target_audience: Optional[str] = None
+    tone: Optional[str] = None
+    cta: Optional[str] = None
+    ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    duration: Optional[int] = Field(None, ge=10, le=120)
+    product_images: list[str] = Field(default_factory=list)
+    template: Optional[str] = None
 
 
 class TalkExplainerPipelineRequest(BaseModel):
@@ -134,16 +161,19 @@ class TalkExplainerPipelineRequest(BaseModel):
     narration: Optional[str] = None
     # 可选：原始文章 / 文本；提供后由智能体改写成口播稿再生成分镜
     source_text: Optional[str] = None
-    accent_color: str = "#4a7dff"
-    brand_name: str = "口播讲解"
+    accent_color: Optional[str] = None
+    brand_name: Optional[str] = None
     ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration: int = Field(default=60, ge=15, le=300)
+    duration: Optional[int] = Field(None, ge=15, le=300)
     references: list[str] = Field(default_factory=list)
     # 可选：视频素材，按上传顺序依次作为前若干个分镜的画面
     videos: list[str] = Field(default_factory=list)
+    # 上传的讲解资料附件（Word/TXT/MD/PDF），由后端提取正文并入讲解文本
+    attachment_files: list[str] = Field(default_factory=list)
     bgm_path: Optional[str] = None
-    tts_provider: str = "edge"
-    tts_voice: str = "zh-CN-YunjianNeural"
+    tts_provider: str = "mimo"
+    tts_model: Optional[str] = None
+    tts_voice: str = "mimo_default"
     tts_speed: float = 1.0
     subtitle: bool = True
     # 分镜编辑器回传的分镜方案；提供后跳过智能体生成，直接按该分镜重渲染
@@ -194,10 +224,10 @@ class ShortDramaParamsUpdateRequest(BaseModel):
 class VibeSessionCreateRequest(BaseModel):
     idea: str
     requirements: Optional[str] = None
-    template: str = "A"
+    template: str = "auto"
     duration: str = "quick"
-    tier: str = "enhanced_light"
-    style_key: Optional[str] = None
+    tier: str = "basic"
+    style_key: Optional[str] = "auto"
     style_mode: str = "library"
     custom_style: Optional[Dict[str, Any]] = None
     techniques: Optional[list] = None

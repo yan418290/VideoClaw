@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   Wallet,
@@ -24,6 +25,7 @@ import { notifyError } from '@/lib/notify';
 import {
   cloneVoice,
   deleteAsset,
+  designVoice,
   fetchAssetSources,
   fetchAssets,
   fetchTtsProviders,
@@ -47,6 +49,7 @@ const CATEGORY_OPTIONS: Array<{ key: AssetCategory | 'all'; label: string }> = [
 
 const VOICE_STATUS_LABELS: Record<string, string> = {
   cloned: '已克隆',
+  designed: '已设计',
   pending: '待克隆',
   unsupported: '仅样本',
   failed: '克隆失败',
@@ -61,6 +64,17 @@ function kindIcon(kind: AssetItem['kind']) {
 }
 
 function AssetPreview({ asset, className }: { asset: AssetItem; className?: string }) {
+  if (asset.voice?.source === 'design') {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-white/[0.05] px-3 text-center">
+        <Sparkles className="h-8 w-8 text-[#c4b5fd]" />
+        <span className="text-[11px] text-white/50">文字设计音色</span>
+        {asset.description && (
+          <span className="line-clamp-2 text-[11px] text-white/35">{asset.description}</span>
+        )}
+      </div>
+    );
+  }
   if (asset.kind === 'image') {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -398,10 +412,12 @@ function VoiceCloneDialog({
   onClose: () => void;
   onCloned: (asset: AssetItem, message: string) => void;
 }) {
+  const [mode, setMode] = useState<'clone' | 'design'>('clone');
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [provider, setProvider] = useState('edge');
+  const [designDescription, setDesignDescription] = useState('');
+  const [provider, setProvider] = useState('mimo');
   const [model, setModel] = useState('');
   const [sampleUrl, setSampleUrl] = useState('');
   const [providers, setProviders] = useState<TtsProviderInfo[]>([]);
@@ -415,10 +431,11 @@ function VoiceCloneDialog({
         if (!active) return;
         const list = data.providers || [];
         setProviders(list);
-        const defaultProvider = data.default?.provider || list[0]?.id || 'edge';
+        const defaultProvider = data.default?.provider || list[0]?.id || 'mimo';
         setProvider(defaultProvider);
         const current = list.find(item => item.id === defaultProvider);
-        setModel(data.default?.model || current?.default_model || '');
+        const cloneModel = current?.clone_model || current?.models?.find(item => item.supports_clone)?.id;
+        setModel(cloneModel || data.default?.model || current?.default_model || '');
       })
       .catch((error) => notifyError(error, '获取语音厂商列表失败'));
     return () => {
@@ -427,14 +444,50 @@ function VoiceCloneDialog({
   }, []);
 
   const currentProvider = providers.find(item => item.id === provider);
+  const supportsDesign = !!currentProvider?.supports_voice_design;
+  const designModel =
+    currentProvider?.models?.find(item => item.supports_voice_design)?.id || 'mimo-v2.5-tts-voicedesign';
 
   const handleProviderChange = (next: string) => {
     setProvider(next);
     const current = providers.find(item => item.id === next);
-    setModel(current?.default_model || '');
+    setModel(
+      current?.clone_model ||
+        current?.models?.find(item => item.supports_clone)?.id ||
+        current?.default_model ||
+        '',
+    );
+    if (mode === 'design' && !current?.supports_voice_design) setMode('clone');
   };
 
   const handleSubmit = async () => {
+    if (mode === 'design') {
+      if (!supportsDesign) {
+        setError('当前厂商不支持文字设计音色');
+        return;
+      }
+      if (!designDescription.trim()) {
+        setError('请填写音色描述');
+        return;
+      }
+      setSubmitting(true);
+      setError('');
+      try {
+        const asset = await designVoice({
+          name: name.trim(),
+          description: designDescription.trim(),
+          provider,
+          model: designModel,
+          language: 'zh-CN',
+        });
+        onCloned(asset, asset.design?.message || '音色已保存');
+      } catch (err: any) {
+        setError(err?.message || '音色设计保存失败');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     if (!file) {
       setError('请选择一段用于克隆的音频样本');
       return;
@@ -462,30 +515,82 @@ function VoiceCloneDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="w-full max-w-md glass-panel rounded-[26px] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-white/90">克隆我的声音</h3>
+          <h3 className="text-[15px] font-semibold text-white/90">
+            {mode === 'design' ? '文字设计音色' : '克隆我的声音'}
+          </h3>
           <button type="button" onClick={onClose} aria-label="关闭" className="text-white/35 hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
         <p className="mt-1 text-[12px] text-white/45">
-          上传一段清晰的音频样本，保存为可全局选用的音色。
+          上传音频样本克隆音色，或用文字描述设计一个可全局选用的音色。
         </p>
 
-        <label className="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-6 text-center transition hover:border-[rgba(255,45,85,0.4)] hover:bg-[rgba(255,45,85,0.06)]">
-          <Mic className="h-6 w-6 text-white/35" />
-          <span className="text-[13px] text-white/65">{file ? file.name : '点击选择音频样本'}</span>
-          <span className="text-[11px] text-white/35">建议 10 秒以上、单人清晰无背景音乐的 mp3 / wav / m4a</span>
-          <input
-            type="file"
-            className="hidden"
-            accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"
-            onChange={event => setFile(event.target.files?.[0] || null)}
-          />
-        </label>
+        <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('clone');
+              setError('');
+            }}
+            className={clsx(
+              'rounded-lg px-3 py-1.5 text-[12px] font-medium transition',
+              mode === 'clone' ? 'bg-white/10 text-white' : 'text-white/45 hover:text-white/75',
+            )}
+          >
+            上传样本克隆
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!supportsDesign) return;
+              setMode('design');
+              setError('');
+            }}
+            disabled={!supportsDesign}
+            className={clsx(
+              'rounded-lg px-3 py-1.5 text-[12px] font-medium transition',
+              mode === 'design' ? 'bg-white/10 text-white' : 'text-white/45 hover:text-white/75',
+              !supportsDesign && 'cursor-not-allowed opacity-40',
+            )}
+          >
+            文字设计音色
+          </button>
+        </div>
+
+        {mode === 'design' ? (
+          <div className="mt-4">
+            <label className="text-[11px] font-medium text-white/45">音色描述（必填）</label>
+            <textarea
+              value={designDescription}
+              onChange={event => setDesignDescription(event.target.value)}
+              rows={3}
+              placeholder="例如：温柔知性的年轻女声，语速偏慢，声音干净有磁性"
+              className="mt-1.5 w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white/80 placeholder:text-white/25 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
+            />
+            <p className="mt-1 text-[11px] text-white/35">
+              描述会直接作为 MiMo 音色设计模型的提示词，无需上传样本。
+            </p>
+          </div>
+        ) : (
+          <label className="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-6 text-center transition hover:border-[rgba(255,45,85,0.4)] hover:bg-[rgba(255,45,85,0.06)]">
+            <Mic className="h-6 w-6 text-white/35" />
+            <span className="text-[13px] text-white/65">{file ? file.name : '点击选择音频样本'}</span>
+            <span className="text-[11px] text-white/35">建议 10 秒以上、单人清晰无背景音乐的 mp3 / wav / m4a</span>
+            <input
+              type="file"
+              className="hidden"
+              accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+              onChange={event => setFile(event.target.files?.[0] || null)}
+            />
+          </label>
+        )}
 
         <div className="mt-4 grid gap-3">
           <div>
-            <label className="text-[11px] font-medium text-white/45">克隆厂商</label>
+            <label className="text-[11px] font-medium text-white/45">
+              {mode === 'design' ? '设计厂商' : '克隆厂商'}
+            </label>
             <select
               value={provider}
               onChange={event => handleProviderChange(event.target.value)}
@@ -494,35 +599,40 @@ function VoiceCloneDialog({
               {providers.map(item => (
                 <option key={item.id} value={item.id}>
                   {item.label}
-                  {item.supports_clone ? '' : '（不支持克隆）'}
+                  {mode === 'design'
+                    ? item.supports_voice_design
+                      ? ''
+                      : '（不支持音色设计）'
+                    : item.supports_clone
+                      ? ''
+                      : '（不支持克隆）'}
                 </option>
               ))}
             </select>
             {currentProvider && (
               <p className="mt-1 text-[11px] text-white/35">
-                {currentProvider.supports_clone
-                  ? currentProvider.implemented
-                    ? '将调用厂商克隆接口生成专属音色。'
-                    : '厂商克隆接口待接入，本轮会先保存为声音样本。'
-                  : '该厂商暂不支持声音克隆，样本会作为声音资产保存。'}
+                {mode === 'design'
+                  ? currentProvider.supports_voice_design
+                    ? '将自动使用音色设计模型，用文字描述生成专属音色。'
+                    : '该厂商暂不支持文字设计音色。'
+                  : currentProvider.supports_clone
+                    ? currentProvider.implemented
+                      ? '将调用厂商克隆接口，自动使用克隆模型生成专属音色。'
+                      : '厂商克隆接口待接入，本轮会先保存为声音样本。'
+                    : '该厂商暂不支持声音克隆，样本会作为声音资产保存。'}
               </p>
             )}
           </div>
-          {currentProvider?.models && currentProvider.models.length > 0 && (
-            <div>
-              <label className="text-[11px] font-medium text-white/45">克隆模型</label>
-              <select
-                value={model}
-                onChange={event => setModel(event.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white/80 placeholder:text-white/25 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
-              >
-                {currentProvider.models.map(item => (
-                  <option key={item.id} value={item.id}>{item.label}</option>
-                ))}
-              </select>
+          <div>
+            <label className="text-[11px] font-medium text-white/45">自动模型</label>
+            <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-white/70">
+              <span className="truncate">{mode === 'design' ? designModel : model || '默认'}</span>
+              <span className="ml-auto shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/40">
+                按用途自动选择
+              </span>
             </div>
-          )}
-          {provider === 'dashscope' && (
+          </div>
+          {provider === 'dashscope' && mode === 'clone' && (
             <div>
               <label className="text-[11px] font-medium text-white/45">音频公开链接（可选）</label>
               <input
@@ -538,19 +648,21 @@ function VoiceCloneDialog({
             <input
               value={name}
               onChange={event => setName(event.target.value)}
-              placeholder="例如：我的声音"
+              placeholder={mode === 'design' ? '例如：温柔女声' : '例如：我的声音'}
               className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white/80 placeholder:text-white/25 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
             />
           </div>
-          <div>
-            <label className="text-[11px] font-medium text-white/45">备注（可选）</label>
-            <textarea
-              value={description}
-              onChange={event => setDescription(event.target.value)}
-              rows={2}
-              className="mt-1.5 w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white/80 placeholder:text-white/25 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
-            />
-          </div>
+          {mode === 'clone' && (
+            <div>
+              <label className="text-[11px] font-medium text-white/45">备注（可选）</label>
+              <textarea
+                value={description}
+                onChange={event => setDescription(event.target.value)}
+                rows={2}
+                className="mt-1.5 w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white/80 placeholder:text-white/25 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
+              />
+            </div>
+          )}
         </div>
 
         {error && <p className="mt-3 text-[12px] text-[#ff8080]">{error}</p>}
@@ -566,11 +678,11 @@ function VoiceCloneDialog({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || (mode === 'design' && (!supportsDesign || !designDescription.trim()))}
             className="primary-cta flex items-center gap-1.5 rounded-xl px-4 py-2 text-[14px] font-medium disabled:opacity-60"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            克隆并保存
+            {mode === 'design' ? '保存设计音色' : '克隆并保存'}
           </button>
         </div>
       </div>
@@ -694,7 +806,7 @@ export default function AssetPage() {
               className="primary-cta flex h-10 items-center gap-1.5 rounded-xl px-4 text-[13px] font-medium"
             >
               <Mic className="h-4 w-4" />
-              克隆声音
+              克隆 / 设计声音
             </button>
             <button
               type="button"
@@ -816,7 +928,7 @@ export default function AssetPage() {
                         <span
                           className={clsx(
                             'rounded-md px-1.5 py-0.5 font-medium',
-                            asset.voice.status === 'cloned'
+                            asset.voice.status === 'cloned' || asset.voice.status === 'designed'
                               ? 'bg-[rgba(74,222,128,0.14)] text-[#8df0b7]'
                               : asset.voice.status === 'failed'
                                 ? 'bg-[rgba(248,81,73,0.14)] text-[#ff8080]'

@@ -16,6 +16,7 @@ from api.schemas.pipelines import (
     GenericPipelineRequest,
     ProductPromoPipelineRequest,
     ProductPromoPreviewRequest,
+    ProductPromoReviseRequest,
     ProductPromoThumbnailRequest,
     ShortDramaArtifactPatchRequest,
     ShortDramaCancelRequest,
@@ -35,7 +36,7 @@ from api.schemas.pipelines import (
 )
 from config import BASE_DIR, settings
 from core.agent_context import agent_scope
-from core.cost_tracker import get_pricing
+from core.cost_tracker import cost_scope, get_pricing
 from models.config_model import get_models_by_type, model_type_capabilities
 from pipelines import product_promo as product_promo_pipeline
 from pipelines import talk_explainer as talk_explainer_pipeline
@@ -175,7 +176,7 @@ async def get_pipelines():
             {
                 "id": "product_promo",
                 "name": "Product Promo Video",
-                "description": "Turn product info and images into a branded promo film with an AI-written storyboard, animated shot cards, optional BGM, cover and storyboard script.",
+                "description": "Turn product info and real material into a huashu-motion promo film: pick a visual template (keynote-ui / kinetic-type / whiteboard / vox-collage) and a track from the real music library, AI directs the rhythm sheet, then huashu-motion renders GSAP scenes with score, sound effects, cover and storyboard.",
             },
             {
                 "id": "talk_explainer",
@@ -332,13 +333,30 @@ async def start_product_promo_pipeline(req: ProductPromoPipelineRequest):
     return _start_task("product_promo", req.model_dump(exclude_none=True))
 
 
+@router.get("/api/pipelines/product_promo/options")
+async def product_promo_options():
+    """huashu-motion 可用视觉模板与真实曲库。"""
+    return await asyncio.to_thread(product_promo_pipeline.skill_options)
+
+
 @router.post("/api/pipelines/product_promo/preview")
-async def preview_product_promo_card(req: ProductPromoPreviewRequest):
+async def preview_product_promo_film(req: ProductPromoPreviewRequest):
     try:
-        html = await asyncio.to_thread(product_promo_pipeline.preview_card, req.model_dump())
+        url = await asyncio.to_thread(product_promo_pipeline.preview_film, req.model_dump())
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"镜头预览生成失败：{exc}") from exc
-    return {"html": html}
+        raise HTTPException(status_code=400, detail=f"影片预览生成失败：{exc}") from exc
+    return {"url": url}
+
+
+@router.post("/api/pipelines/product_promo/revise")
+def revise_product_promo_storyboard(req: ProductPromoReviseRequest):
+    with agent_scope("product_promo"), cost_scope("product_promo:revise") as scope:
+        try:
+            storyboard = product_promo_pipeline.revise_storyboard(req.model_dump(exclude_none=True))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"分镜修改失败：{exc}") from exc
+        cost = scope.summary() if scope else None
+    return {"storyboard": storyboard, "cost": cost}
 
 
 @router.post("/api/pipelines/product_promo/thumbnails")

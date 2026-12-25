@@ -34,9 +34,6 @@ def _read_frontend_sources() -> str:
 # 客户端支持但有意不进 MODEL_CONFIG 的厂商模型白名单
 CALLABLE_EXCEPTIONS = {
     "glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-5.1", "glm-5",
-    # TTS 音色模型：由 pipelines/tts.py 的 TTS_PROVIDERS 管理，不走 MODEL_CONFIG
-    "cosyvoice-v2", "cosyvoice-v1",
-    "speech-2.8-hd", "speech-2.8-turbo", "speech-2.6-turbo",
 }
 
 MODEL_ARRAY_RE = re.compile(r"models:\s*\[([^\]]*)\]", re.S)

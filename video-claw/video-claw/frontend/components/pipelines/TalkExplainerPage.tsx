@@ -1,35 +1,38 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
-  Image as ImageIcon,
+  ChevronDown,
+  ChevronRight,
+  FileText,
   Loader2,
   Mic,
   Music,
   Sparkles,
   Upload,
-  Video,
   X,
 } from 'lucide-react';
 import clsx from 'clsx';
 import BrandHeader from '@/components/BrandHeader';
 import PageHeader from '@/components/ui/PageHeader';
+import VoiceField from '@/components/ui/VoiceField';
+import { resolveMimoTtsModel } from '@/app/settings/constants';
 import {
   cancelPipelineTask,
   deletePipelineTask,
-  fetchPipelineTask,
+  fetchAssets,
   fetchPipelineTasks,
   fetchTtsProviders,
   startTalkExplainerPipeline,
-  subscribePipelineTask,
+  uploadFile,
   uploadMedia,
+  type AssetItem,
   type PipelineTask,
-  type PipelineTaskEvent,
   type TtsProviderInfo,
 } from '@/lib/workflowApi';
 import { notifyError } from '@/lib/notify';
-import TalkTaskSection from './TalkTaskSection';
+import { tempMediaUrl, usePersistedState } from '@/lib/persistedForm';
 import TalkHistorySection from './TalkHistorySection';
 import RatioHintModal from './RatioHintModal';
 
@@ -53,33 +56,34 @@ type ImageItem = { path: string; name: string; preview: string };
 type VideoItem = { path: string; name: string; preview: string };
 
 export default function TalkExplainerPage() {
-  const searchParams = useSearchParams();
-  const deepTaskId = searchParams.get('task') || '';
+  const router = useRouter();
 
-  const [topic, setTopic] = useState('');
-  const [audience, setAudience] = useState('');
-  const [tone, setTone] = useState('');
-  const [narration, setNarration] = useState('');
-  const [sourceText, setSourceText] = useState('');
-  const [accentColor, setAccentColor] = useState('#4a7dff');
-  const [brandName, setBrandName] = useState('口播讲解');
-  const [ratio, setRatio] = useState<(typeof RATIOS)[number]>('16:9');
+  const [topic, setTopic] = usePersistedState('te:topic', '');
+  const [audience, setAudience] = usePersistedState('te:audience', '');
+  const [tone, setTone] = usePersistedState('te:tone', '');
+  const [narration, setNarration] = usePersistedState('te:narration', '');
+  const [sourceText, setSourceText] = usePersistedState('te:sourceText', '');
+  const [accentColor, setAccentColor] = usePersistedState('te:accentColor.v2', '');
+  const [brandName, setBrandName] = usePersistedState('te:brandName', '');
+  const [ratio, setRatio] = usePersistedState<(typeof RATIOS)[number]>('te:ratio', '16:9');
   const [ratioHintOpen, setRatioHintOpen] = useState(false);
-  const [duration, setDuration] = useState(60);
-  const [images, setImages] = useState<ImageItem[]>([]);
-  const [videos, setVideos] = useState<VideoItem[]>([]);
-  const [bgm, setBgm] = useState<{ path: string; name: string } | null>(null);
+  const [autoDuration, setAutoDuration] = usePersistedState('te:autoDuration.v2', true);
+  const [duration, setDuration] = usePersistedState('te:duration.v2', 60);
+  const [images, setImages] = usePersistedState<ImageItem[]>('te:images', []);
+  const [videos, setVideos] = usePersistedState<VideoItem[]>('te:videos', []);
+  const [attachments, setAttachments] = usePersistedState<{ path: string; name: string }[]>('te:attachments', []);
+  const [bgm, setBgm] = usePersistedState<{ path: string; name: string } | null>('te:bgm', null);
   const [uploading, setUploading] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const [ttsProviders, setTtsProviders] = useState<TtsProviderInfo[]>([]);
-  const [ttsProvider, setTtsProvider] = useState('edge');
-  const [ttsVoice, setTtsVoice] = useState('zh-CN-YunjianNeural');
-  const [ttsSpeed, setTtsSpeed] = useState(1.0);
-  const [subtitle, setSubtitle] = useState(true);
+  const [voiceAssets, setVoiceAssets] = useState<AssetItem[]>([]);
+  const [ttsProvider, setTtsProvider] = usePersistedState('te:ttsProvider', 'mimo');
+  const [ttsVoice, setTtsVoice] = usePersistedState('te:ttsVoice', 'mimo_default');
+  const [ttsSpeed, setTtsSpeed] = usePersistedState('te:ttsSpeed', 1.0);
+  const [subtitle, setSubtitle] = usePersistedState('te:subtitle', true);
 
-  const [task, setTask] = useState<PipelineTask | null>(null);
   const [running, setRunning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState('');
 
   const [tasks, setTasks] = useState<PipelineTask[]>([]);
@@ -88,29 +92,7 @@ export default function TalkExplainerPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
-  const bgmInputRef = useRef<HTMLInputElement>(null);
-  // 记录本地预览用的 blob URL，移除或卸载时统一释放
-  const objectUrls = useRef<Set<string>>(new Set());
-
-  const trackUrl = (url: string) => {
-    objectUrls.current.add(url);
-    return url;
-  };
-
-  const releaseUrl = (url?: string) => {
-    if (!url || !url.startsWith('blob:')) return;
-    URL.revokeObjectURL(url);
-    objectUrls.current.delete(url);
-  };
-
-  useEffect(() => {
-    return () => {
-      objectUrls.current.forEach(url => URL.revokeObjectURL(url));
-      objectUrls.current.clear();
-    };
-  }, []);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   const loadHistory = async () => {
     setLoadingHistory(true);
@@ -128,10 +110,14 @@ export default function TalkExplainerPage() {
 
   useEffect(() => {
     let alive = true;
-    fetchTtsProviders()
-      .then(resp => {
+    Promise.all([
+      fetchTtsProviders(),
+      fetchAssets('voice').catch(() => ({ items: [] as AssetItem[] })),
+    ])
+      .then(([resp, assetResp]) => {
         if (!alive) return;
         setTtsProviders(resp.providers || []);
+        setVoiceAssets(assetResp.items || []);
       })
       .catch((error) => notifyError(error, '获取语音厂商列表失败'));
     return () => {
@@ -139,177 +125,111 @@ export default function TalkExplainerPage() {
     };
   }, []);
 
-  // 支持 ?task= 深链：从分镜编辑器保存后跳回并直接展示该任务
-  useEffect(() => {
-    if (!deepTaskId) return;
-    fetchPipelineTask(deepTaskId)
-      .then(fresh => {
-        setTask(fresh);
-        if (!['pending', 'running'].includes(fresh.status)) setRunning(false);
-      })
-      .catch((error) => notifyError(error, '加载任务失败'));
-  }, [deepTaskId]);
-
-  useEffect(() => {
-    if (!task || !['pending', 'running'].includes(task.status)) return;
-
-    const refreshTask = async () => {
-      const fresh = await fetchPipelineTask(task.task_id);
-      setTask(fresh);
-      if (!['pending', 'running'].includes(fresh.status)) {
-        setRunning(false);
-        loadHistory().catch((error) => notifyError(error, '加载历史记录失败'));
-      }
-    };
-
-    const handleEvent = (event: PipelineTaskEvent) => {
-      if (event.type === 'snapshot' || event.type === 'progress') {
-        setTask(prev =>
-          prev && prev.task_id === event.task_id
-            ? { ...prev, status: event.status || prev.status, progress: event.progress ?? prev.progress }
-            : prev,
-        );
-        return;
-      }
-      refreshTask().catch(() => setRunning(false));
-    };
-
-    return subscribePipelineTask(task.task_id, handleEvent, () => {
-      if (task.status === 'pending' || task.status === 'running') setRunning(false);
-    });
-  }, [task?.task_id, task?.status]);
-
   const removeImage = (index: number) => {
-    releaseUrl(images[index]?.preview);
     setImages(prev => prev.filter((_, i) => i !== index));
   };
 
   const removeVideo = (index: number) => {
-    releaseUrl(videos[index]?.preview);
     setVideos(prev => prev.filter((_, i) => i !== index));
   };
 
-  const addImages = async (files: FileList | null) => {
+  const DOC_EXTS = ['.doc', '.docx', '.txt', '.md', '.pdf', '.html', '.htm'];
+
+  const addFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    const remain = MAX_IMAGES - images.length;
-    if (remain <= 0) {
-      setError(`最多上传 ${MAX_IMAGES} 张参考图`);
-      return;
-    }
     const notes: string[] = [];
-    const picked = Array.from(files);
-    if (picked.length > remain) notes.push(`最多上传 ${MAX_IMAGES} 张，仅处理前 ${remain} 张`);
-    const valid: File[] = [];
-    for (const file of picked.slice(0, remain)) {
-      if (!file.type.startsWith('image/')) {
-        notes.push(`${file.name} 不是图片`);
-      } else if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
-        notes.push(`${file.name} 超过 ${MAX_IMAGE_MB}MB`);
+    const failed: string[] = [];
+    const imageRemain = Math.max(0, MAX_IMAGES - images.length);
+    const videoRemain = Math.max(0, MAX_VIDEOS - videos.length);
+    const imageFiles: File[] = [];
+    const videoFiles: File[] = [];
+    const audioFiles: File[] = [];
+    const docFiles: File[] = [];
+    for (const file of Array.from(files)) {
+      const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+      if (DOC_EXTS.includes(ext)) {
+        docFiles.push(file);
+      } else if (file.type.startsWith('image/')) {
+        if (imageFiles.length < imageRemain) {
+          if (file.size > MAX_IMAGE_MB * 1024 * 1024) notes.push(`${file.name} 超过 ${MAX_IMAGE_MB}MB`);
+          else imageFiles.push(file);
+        } else notes.push(`参考图最多 ${MAX_IMAGES} 张，已跳过 ${file.name}`);
+      } else if (file.type.startsWith('video/')) {
+        if (videoFiles.length < videoRemain) {
+          if (file.size > MAX_VIDEO_MB * 1024 * 1024) notes.push(`${file.name} 超过 ${MAX_VIDEO_MB}MB`);
+          else videoFiles.push(file);
+        } else notes.push(`视频素材最多 ${MAX_VIDEOS} 段，已跳过 ${file.name}`);
+      } else if (file.type.startsWith('audio/')) {
+        audioFiles.push(file);
       } else {
-        valid.push(file);
+        notes.push(`${file.name} 暂不支持`);
       }
     }
-    if (!valid.length) {
-      setError(notes.join('；') || '没有可上传的图片');
-      if (imageInputRef.current) imageInputRef.current.value = '';
+    if (!imageFiles.length && !videoFiles.length && !audioFiles.length && !docFiles.length) {
+      setError(notes.join('；') || '没有可识别的素材');
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
       return;
     }
     setUploading(true);
     setError('');
-    const uploaded: ImageItem[] = [];
-    const failed: string[] = [];
     try {
-      for (const file of valid) {
+      const newImages: ImageItem[] = [];
+      for (const file of imageFiles) {
         try {
           const res = await uploadMedia(file);
-          uploaded.push({
+          newImages.push({
             path: res.file_path,
             name: res.filename || file.name,
-            preview: trackUrl(URL.createObjectURL(file)),
+            preview: tempMediaUrl(res.file_path),
           });
         } catch {
           failed.push(file.name);
         }
       }
-      if (uploaded.length) setImages(prev => [...prev, ...uploaded]);
-    } finally {
-      setUploading(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
-    }
-    if (failed.length) notes.push(`上传失败：${failed.join('、')}`);
-    if (notes.length) setError(notes.join('；'));
-  };
+      if (newImages.length) setImages(prev => [...prev, ...newImages]);
 
-  const addVideos = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const remain = MAX_VIDEOS - videos.length;
-    if (remain <= 0) {
-      setError(`最多上传 ${MAX_VIDEOS} 段视频素材`);
-      return;
-    }
-    const notes: string[] = [];
-    const picked = Array.from(files);
-    if (picked.length > remain) notes.push(`最多上传 ${MAX_VIDEOS} 段，仅处理前 ${remain} 段`);
-    const valid: File[] = [];
-    for (const file of picked.slice(0, remain)) {
-      if (!file.type.startsWith('video/')) {
-        notes.push(`${file.name} 不是视频`);
-      } else if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-        notes.push(`${file.name} 超过 ${MAX_VIDEO_MB}MB`);
-      } else {
-        valid.push(file);
-      }
-    }
-    if (!valid.length) {
-      setError(notes.join('；') || '没有可上传的视频');
-      if (videoInputRef.current) videoInputRef.current.value = '';
-      return;
-    }
-    setUploading(true);
-    setError('');
-    const uploaded: VideoItem[] = [];
-    const failed: string[] = [];
-    try {
-      for (const file of valid) {
+      const newVideos: VideoItem[] = [];
+      for (const file of videoFiles) {
         try {
           const res = await uploadMedia(file);
-          uploaded.push({
+          newVideos.push({
             path: res.file_path,
             name: res.filename || file.name,
-            preview: trackUrl(URL.createObjectURL(file)),
+            preview: tempMediaUrl(res.file_path),
           });
         } catch {
           failed.push(file.name);
         }
       }
-      if (uploaded.length) setVideos(prev => [...prev, ...uploaded]);
+      if (newVideos.length) setVideos(prev => [...prev, ...newVideos]);
+
+      if (audioFiles.length) {
+        const file = audioFiles[audioFiles.length - 1];
+        try {
+          const res = await uploadMedia(file);
+          setBgm({ path: res.file_path, name: res.filename || file.name });
+          if (audioFiles.length > 1) notes.push('背景音乐仅保留一首，已采用最后一个音频');
+        } catch {
+          failed.push(file.name);
+        }
+      }
+
+      const newAttachments: { path: string; name: string }[] = [];
+      for (const file of docFiles) {
+        try {
+          const res = await uploadFile(file);
+          newAttachments.push({ path: res.file_path, name: res.filename || file.name });
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      if (newAttachments.length) setAttachments(prev => [...prev, ...newAttachments]);
     } finally {
       setUploading(false);
-      if (videoInputRef.current) videoInputRef.current.value = '';
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
     }
     if (failed.length) notes.push(`上传失败：${failed.join('、')}`);
     if (notes.length) setError(notes.join('；'));
-  };
-
-  const addBgm = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('audio/')) {
-      setError('请上传音频文件');
-      if (bgmInputRef.current) bgmInputRef.current.value = '';
-      return;
-    }
-    setUploading(true);
-    setError('');
-    try {
-      const res = await uploadMedia(file);
-      setBgm({ path: res.file_path, name: res.filename || file.name });
-    } catch (e: any) {
-      setError(e.message || '背景音乐上传失败');
-    } finally {
-      setUploading(false);
-      if (bgmInputRef.current) bgmInputRef.current.value = '';
-    }
   };
 
   const start = async () => {
@@ -328,39 +248,24 @@ export default function TalkExplainerPage() {
         tone: tone.trim() || undefined,
         narration: narration.trim() || undefined,
         source_text: sourceText.trim() || undefined,
-        accent_color: accentColor,
+        accent_color: accentColor.trim() || undefined,
         brand_name: brandName.trim() || undefined,
         ratio,
-        duration,
+        duration: autoDuration ? undefined : duration,
         references: images.map(item => item.path),
         videos: videos.map(item => item.path),
+        attachment_files: attachments.map(item => item.path),
         bgm_path: bgm?.path || undefined,
         tts_provider: ttsProvider,
+        tts_model: ttsProvider === 'mimo' ? resolveMimoTtsModel(ttsVoice, voiceAssets) : undefined,
         tts_voice: ttsVoice,
         tts_speed: ttsSpeed,
         subtitle,
       });
-      const fresh = await fetchPipelineTask(started.task_id);
-      setTask(fresh);
-      loadHistory().catch((error) => notifyError(error, '加载历史记录失败'));
+      router.push(`/pipelines/talk-explainer/editor?task=${started.task_id}`);
     } catch (e: any) {
       setError(e.message || '启动失败');
       setRunning(false);
-    }
-  };
-
-  const cancel = async () => {
-    if (!task || cancelling || !['pending', 'running'].includes(task.status)) return;
-    setCancelling(true);
-    setError('');
-    try {
-      const fresh = await cancelPipelineTask(task.task_id);
-      setTask(fresh);
-      setRunning(false);
-    } catch (e: any) {
-      setError(e.message || '取消失败');
-    } finally {
-      setCancelling(false);
     }
   };
 
@@ -370,7 +275,6 @@ export default function TalkExplainerPage() {
     try {
       await deletePipelineTask(taskId);
       setTasks(prev => prev.filter(item => item.task_id !== taskId));
-      if (task?.task_id === taskId) setTask(null);
     } catch (e: any) {
       setError(e.message || '删除任务失败');
     } finally {
@@ -391,14 +295,27 @@ export default function TalkExplainerPage() {
     }
   };
 
-  const busy = running || task?.status === 'pending' || task?.status === 'running';
-  const voiceOptions = ttsProvider === 'edge' ? EDGE_VOICES : [];
+  const busy = running || uploading;
+  const providerInfo = ttsProviders.find(item => item.id === ttsProvider);
+  const voiceOptions = ttsProvider === 'edge'
+    ? EDGE_VOICES
+    : [
+        ...(providerInfo?.voices || [])
+          .filter(item => item.id)
+          .map(item => ({ id: item.id, label: item.label || item.id })),
+        ...voiceAssets
+          .filter(item => item.voice?.provider === ttsProvider && !!item.voice?.voice_id)
+          .map(item => ({
+            id: item.voice?.voice_id || '',
+            label: `${item.name}${item.voice?.status === 'designed' || item.voice?.model === 'mimo-v2.5-tts-voicedesign' ? '（设计）' : '（克隆）'}`,
+          })),
+      ];
 
   return (
     <div className="min-h-screen overflow-y-auto">
       <BrandHeader />
 
-      <div className="mx-auto flex min-h-[calc(100vh-68px)] w-full max-w-5xl flex-col justify-center px-5 pb-10 pt-10 sm:px-8 sm:pt-14">
+      <div className="mx-auto flex min-h-[calc(100vh-68px)] w-full max-w-4xl flex-col justify-center px-5 pb-10 pt-10 sm:px-8 sm:pt-14">
         <PageHeader
           className="mb-8"
           icon={Mic}
@@ -407,7 +324,7 @@ export default function TalkExplainerPage() {
           description="填写讲解主题与受众，AI 生成口播稿与分镜，自动配音并渲染讲解视频"
         />
 
-        <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
+        <div className="mx-auto w-full max-w-3xl">
           <section className="glass-soft rounded-2xl border border-white/10 p-5 space-y-4">
             <div>
               <label className="block text-[11px] font-medium text-gray-500 mb-1.5">
@@ -448,104 +365,150 @@ export default function TalkExplainerPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">目标受众</label>
-                <input
-                  value={audience}
-                  onChange={e => setAudience(e.target.value)}
-                  placeholder="例如：刚入门的内容创作者"
-                  className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">讲解语气</label>
-                <input
-                  value={tone}
-                  onChange={e => setTone(e.target.value)}
-                  placeholder="例如：自然、专业、有亲和力"
-                  className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">品牌名称</label>
-                <input
-                  value={brandName}
-                  onChange={e => setBrandName(e.target.value)}
-                  placeholder="显示在镜头卡上的品牌名"
-                  className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">主色调</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={accentColor}
-                    onChange={e => setAccentColor(e.target.value)}
-                    className="h-10 w-14 cursor-pointer rounded-lg border border-white/10 bg-white p-1"
-                  />
-                  <input
-                    value={accentColor}
-                    onChange={e => setAccentColor(e.target.value)}
-                    className="flex-1 h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">画幅比例</label>
-                <div className="grid h-10 grid-cols-3 rounded-lg bg-gray-100 p-1 text-[13px]">
-                  {RATIOS.map(item => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => {
-                        setRatio(item);
-                        if (item !== '16:9') setRatioHintOpen(true);
-                      }}
-                      className={clsx(
-                        'rounded-md transition-colors',
-                        ratio === item ? 'bg-white text-blue-600 ' : 'text-gray-500',
-                      )}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">
-                  目标时长 <span className="text-blue-600">{duration}s</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={15}
-                    max={300}
-                    step={5}
-                    value={duration}
-                    onChange={e => setDuration(Number(e.target.value))}
-                    className="flex-1 accent-blue-500"
-                  />
-                  <input
-                    type="number"
-                    min={15}
-                    max={300}
-                    value={duration}
-                    onChange={e => {
-                      const next = Number(e.target.value);
-                      if (Number.isFinite(next)) setDuration(Math.max(15, Math.min(300, Math.round(next))));
+            <div>
+              <label className="block text-[11px] font-medium text-gray-500 mb-1.5">画幅比例</label>
+              <div className="grid h-10 grid-cols-3 rounded-lg bg-gray-100 p-1 text-[13px]">
+                {RATIOS.map(item => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => {
+                      setRatio(item);
+                      if (item !== '16:9') setRatioHintOpen(true);
                     }}
-                    className="h-10 w-20 rounded-lg border border-white/10 px-2 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                  />
-                </div>
+                    className={clsx(
+                      'rounded-md transition-colors',
+                      ratio === item ? 'bg-white text-blue-600 ' : 'text-gray-500',
+                    )}
+                  >
+                    {item}
+                  </button>
+                ))}
               </div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.08] bg-gray-50/60">
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen(prev => !prev)}
+                className="flex h-10 w-full items-center justify-between px-3 text-[13px] font-medium text-gray-600"
+              >
+                <span>
+                  更多选项{' '}
+                  <span className="text-[11px] font-normal text-gray-400">
+                    （受众、语气、品牌、主色、时长，均可留空）
+                  </span>
+                </span>
+                {advancedOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
+                )}
+              </button>
+              {advancedOpen && (
+                <div className="space-y-3 border-t border-white/[0.08] p-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-gray-500 mb-1.5">目标受众</label>
+                      <input
+                        value={audience}
+                        onChange={e => setAudience(e.target.value)}
+                        placeholder="例如：刚入门的内容创作者"
+                        className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-gray-500 mb-1.5">讲解语气</label>
+                      <input
+                        value={tone}
+                        onChange={e => setTone(e.target.value)}
+                        placeholder="例如：自然、专业、有亲和力"
+                        className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-gray-500 mb-1.5">品牌名称</label>
+                      <input
+                        value={brandName}
+                        onChange={e => setBrandName(e.target.value)}
+                        placeholder="默认显示在镜头卡上"
+                        className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-gray-500 mb-1.5">主色调</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={accentColor || '#4a7dff'}
+                          onChange={e => setAccentColor(e.target.value)}
+                          className="h-10 w-14 cursor-pointer rounded-lg border border-white/10 bg-white p-1"
+                        />
+                        <input
+                          value={accentColor}
+                          onChange={e => setAccentColor(e.target.value)}
+                          placeholder="留空自动匹配（如 #4a7dff）"
+                          className="flex-1 h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
+                        />
+                        {accentColor && (
+                          <button
+                            type="button"
+                            onClick={() => setAccentColor('')}
+                            className="h-10 rounded-lg border border-white/10 px-2 text-[12px] text-gray-500 hover:text-gray-700"
+                            title="清空"
+                          >
+                            清空
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label className="text-[11px] font-medium text-gray-500">
+                        目标时长 <span className="text-blue-600">{autoDuration ? '自动' : `${duration}s`}</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-500">
+                        <input
+                          type="checkbox"
+                          checked={autoDuration}
+                          onChange={e => setAutoDuration(e.target.checked)}
+                          className="accent-blue-500"
+                        />
+                        自动（由智能体决定）
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={15}
+                        max={300}
+                        step={5}
+                        value={duration}
+                        disabled={autoDuration}
+                        onChange={e => setDuration(Number(e.target.value))}
+                        className="flex-1 accent-blue-500 disabled:opacity-40"
+                      />
+                      <input
+                        type="number"
+                        min={15}
+                        max={300}
+                        value={duration}
+                        disabled={autoDuration}
+                        onChange={e => {
+                          const next = Number(e.target.value);
+                          if (Number.isFinite(next)) setDuration(Math.max(15, Math.min(300, Math.round(next))));
+                        }}
+                        className="h-10 w-20 rounded-lg border border-white/10 px-2 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none disabled:opacity-40"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -556,40 +519,36 @@ export default function TalkExplainerPage() {
                   onChange={e => {
                     const next = e.target.value;
                     setTtsProvider(next);
-                    if (next === 'edge') setTtsVoice('zh-CN-YunjianNeural');
+                    const info = ttsProviders.find(item => item.id === next);
+                    setTtsVoice(info?.default_voice || (next === 'mimo' ? 'mimo_default' : next === 'edge' ? 'zh-CN-YunjianNeural' : ''));
                   }}
                   className="h-10 w-full rounded-lg border border-white/10 bg-white px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
                 >
-                  {(ttsProviders.length ? ttsProviders : [{ id: 'edge', label: 'Edge 语音', supports_clone: false, implemented: true }]).map(item => (
+                  {(ttsProviders.length ? ttsProviders : [
+                    { id: 'mimo', label: '小米 MiMo（限时免费）', supports_clone: true, implemented: true, default_model: 'mimo-v2.5-tts', default_voice: 'mimo_default' },
+                    { id: 'edge', label: '微软 Edge TTS（免费）', supports_clone: false, implemented: true, default_voice: 'zh-CN-YunjianNeural' },
+                  ]).map(item => (
                     <option key={item.id} value={item.id}>
                       {item.label}
                     </option>
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1.5">音色</label>
-                {voiceOptions.length ? (
-                  <select
-                    value={ttsVoice}
-                    onChange={e => setTtsVoice(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-white/10 bg-white px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                  >
-                    {voiceOptions.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    value={ttsVoice}
-                    onChange={e => setTtsVoice(e.target.value)}
-                    placeholder="音色 ID"
-                    className="w-full h-10 rounded-lg border border-white/10 px-3 text-[13px] text-gray-700 focus:border-[rgba(255,45,85,0.5)] focus:outline-none"
-                  />
-                )}
-              </div>
+              <VoiceField
+                label="音色"
+                value={ttsVoice}
+                onChange={setTtsVoice}
+                options={voiceOptions.map(item => ({ value: item.id, label: item.label }))}
+                placeholder="选择预置音色 / 克隆音色，或输入音色 ID / 音色描述"
+                hint={
+                  ttsProvider === 'mimo'
+                    ? `MiMo 自动模型：${resolveMimoTtsModel(ttsVoice, voiceAssets)}`
+                    : undefined
+                }
+                selectPlaceholder="从下拉列表选择音色…"
+                labelClassName="text-[11px] font-medium text-gray-500"
+                theme="light"
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -623,11 +582,14 @@ export default function TalkExplainerPage() {
 
             <div>
               <label className="block text-[11px] font-medium text-gray-500 mb-1.5">
-                参考图 <span className="text-gray-400">（最多 {MAX_IMAGES} 张，可选）</span>
+                素材 <span className="text-gray-400">（可选：图片、视频、音频、资料文件）</span>
               </label>
-              <div className="flex flex-wrap gap-2">
+              <p className="mb-1.5 text-[11px] text-gray-400">
+                参考图与视频按上传顺序依次用作分镜画面；资料文件支持 Word / TXT / MD / PDF，正文会并入讲解文本。
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
                 {images.map((item, index) => (
-                  <div key={`${item.path}-${index}`} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-white/10 bg-gray-50">
+                  <div key={`img-${item.path}-${index}`} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-white/10 bg-gray-50">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={item.preview} alt={item.name} className="h-full w-full object-cover" />
                     <button
@@ -640,38 +602,8 @@ export default function TalkExplainerPage() {
                     </button>
                   </div>
                 ))}
-                {images.length < MAX_IMAGES && (
-                  <button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    disabled={uploading}
-                    className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/[0.18] bg-gray-50 text-gray-400 transition-colors hover:border-blue-300 hover:text-blue-600"
-                  >
-                    {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}
-                    <span className="text-[10px]">添加图片</span>
-                  </button>
-                )}
-              </div>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={e => addImages(e.target.files).catch((error) => notifyError(error, '上传图片失败'))}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 mb-1.5">
-                视频素材 <span className="text-gray-400">（最多 {MAX_VIDEOS} 段，可选）</span>
-              </label>
-              <p className="mb-1.5 text-[11px] text-gray-400">
-                按上传顺序依次用作前若干个分镜的画面，未覆盖的分镜继续使用图文镜头卡。
-              </p>
-              <div className="flex flex-wrap gap-2">
                 {videos.map((item, index) => (
-                  <div key={`${item.path}-${index}`} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-white/10 bg-gray-900">
+                  <div key={`vid-${item.path}-${index}`} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-white/10 bg-gray-900">
                     <video src={item.preview} muted preload="metadata" className="h-full w-full object-cover" />
                     <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 py-0.5 text-[9px] text-white" title={item.name}>
                       {index + 1}. {item.name}
@@ -686,60 +618,61 @@ export default function TalkExplainerPage() {
                     </button>
                   </div>
                 ))}
-                {videos.length < MAX_VIDEOS && (
-                  <button
-                    type="button"
-                    onClick={() => videoInputRef.current?.click()}
-                    disabled={uploading}
-                    className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/[0.18] bg-gray-50 text-gray-400 transition-colors hover:border-blue-300 hover:text-blue-600"
+                {attachments.map((item, index) => (
+                  <div
+                    key={`doc-${item.path}-${index}`}
+                    className="group relative flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-gray-50 px-1"
                   >
-                    {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Video className="h-4 w-4" />}
-                    <span className="text-[10px]">添加视频</span>
-                  </button>
+                    <FileText className="h-4 w-4 shrink-0 text-gray-400" />
+                    <span className="w-full truncate text-center text-[9px] text-gray-500" title={item.name}>
+                      {item.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments(prev => prev.filter((_, i) => i !== index))}
+                      className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      title="移除"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                {bgm && (
+                  <div className="group relative flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-gray-50 px-1">
+                    <Music className="h-4 w-4 shrink-0 text-gray-400" />
+                    <span className="w-full truncate text-center text-[9px] text-gray-500" title={bgm.name}>
+                      {bgm.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBgm(null)}
+                      className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      title="移除"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
                 )}
-              </div>
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/*"
-                multiple
-                className="hidden"
-                onChange={e => addVideos(e.target.files).catch((error) => notifyError(error, '上传视频失败'))}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 mb-1.5">背景音乐（可选）</label>
-              {bgm ? (
-                <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-gray-50 px-3 py-2">
-                  <Music className="h-4 w-4 text-gray-400" />
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-gray-600">{bgm.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setBgm(null)}
-                    className="text-gray-400 transition-colors hover:text-red-500"
-                    title="移除"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : (
                 <button
                   type="button"
-                  onClick={() => bgmInputRef.current?.click()}
+                  onClick={() => mediaInputRef.current?.click()}
                   disabled={uploading}
-                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.18] bg-gray-50 text-[13px] text-gray-400 transition-colors hover:border-blue-300 hover:text-blue-600"
+                  className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/[0.18] bg-gray-50 text-gray-400 transition-colors hover:border-blue-300 hover:text-blue-600"
                 >
-                  <Upload className="h-4 w-4" />
-                  上传音频文件
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  <span className="text-[10px]">添加素材</span>
                 </button>
-              )}
+              </div>
+              <p className="mt-1 text-[11px] text-gray-400">
+                背景音乐仅保留一首，后传的覆盖先传的。
+              </p>
               <input
-                ref={bgmInputRef}
+                ref={mediaInputRef}
                 type="file"
-                accept="audio/*"
+                accept="image/*,video/*,audio/*,.doc,.docx,.txt,.md,.pdf,.html,.htm"
+                multiple
                 className="hidden"
-                onChange={e => addBgm(e.target.files).catch((error) => notifyError(error, '上传背景音乐失败'))}
+                onChange={e => addFiles(e.target.files).catch((error) => notifyError(error, '上传素材失败'))}
               />
             </div>
 
@@ -750,7 +683,7 @@ export default function TalkExplainerPage() {
             <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
               <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
                 <Sparkles className="h-3.5 w-3.5" />
-                费用按智能体模型实际用量结算，完成后可在任务卡片查看
+                费用按智能体模型实际用量结算，完成后可在编辑器查看成片
               </span>
               <button
                 type="button"
@@ -766,21 +699,11 @@ export default function TalkExplainerPage() {
               </button>
             </div>
           </section>
-
-          <TalkTaskSection
-            task={task}
-            busy={busy}
-            cancelling={cancelling}
-            topic={topic}
-            cancel={cancel}
-          />
         </div>
       </div>
 
       <TalkHistorySection
         tasks={tasks}
-        task={task}
-        setTask={setTask}
         manageMode={manageMode}
         setManageMode={setManageMode}
         loadingHistory={loadingHistory}

@@ -205,18 +205,65 @@ export async function startProductPromoPipeline(params: Record<string, unknown>)
   return postPipelineTask('/api/pipelines/product_promo/tasks', params);
 }
 
-export async function previewProductPromoCard(params: Record<string, unknown>): Promise<string> {
+export interface ProductPromoTemplateOption {
+  id: string;
+  title: string;
+  summary: string;
+  best_for: string;
+}
+
+export interface ProductPromoMusicOption {
+  id: string;
+  name: string;
+  label: string;
+  mood: string;
+  bpm?: number;
+  duration?: number;
+}
+
+export interface ProductPromoOptions {
+  templates: ProductPromoTemplateOption[];
+  music: ProductPromoMusicOption[];
+}
+
+/** huashu-motion 可用视觉模板与真实曲库。 */
+export async function getProductPromoOptions(): Promise<ProductPromoOptions> {
+  try {
+    const resp = await fetch('/api/pipelines/product_promo/options');
+    if (!resp.ok) return { templates: [], music: [] };
+    return await resp.json();
+  } catch {
+    return { templates: [], music: [] };
+  }
+}
+
+/** huashu-motion 整片预览：返回落盘后的模板预览工程 URL。 */
+export async function previewProductPromoFilm(params: Record<string, unknown>): Promise<string> {
   const resp = await fetch('/api/pipelines/product_promo/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   if (!resp.ok) {
-    const err = await resp.json().catch(() => ({ detail: '镜头预览生成失败' }));
-    throw new Error(err.detail || '镜头预览生成失败');
+    const err = await resp.json().catch(() => ({ detail: '影片预览生成失败' }));
+    throw new Error(err.detail || '影片预览生成失败');
   }
   const data = await resp.json();
-  return data.html || '';
+  return data.url || '';
+}
+
+export async function reviseProductPromoStoryboard(params: Record<string, unknown>): Promise<{ title?: string; tagline?: string; template?: string; music_track?: string; shots: Array<Record<string, unknown>> }> {
+  const resp = await fetch('/api/pipelines/product_promo/revise', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: '分镜修改失败' }));
+    throw new Error(err.detail || '分镜修改失败');
+  }
+  const data = await resp.json();
+  return data.storyboard;
 }
 
 export async function fetchProductPromoThumbnails(paths: string[]): Promise<string[]> {
@@ -508,6 +555,20 @@ export async function uploadMedia(file: File): Promise<{ filename: string; file_
   return resp.json();
 }
 
+export async function uploadFile(file: File): Promise<{ filename: string; file_path: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const resp = await fetch('/api/upload_file', {
+    method: 'POST',
+    body: formData,
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: '上传失败' }));
+    throw new Error(err.detail || '上传失败');
+  }
+  return resp.json();
+}
+
 export type AssetCategory = 'character' | 'prop' | 'scene' | 'voice' | 'other';
 
 export interface VoiceMeta {
@@ -515,7 +576,7 @@ export interface VoiceMeta {
   label?: string;
   model?: string;
   voice_id?: string;
-  status?: 'clone' | 'sample' | 'pending' | 'unsupported' | 'cloned' | 'failed' | string;
+  status?: 'clone' | 'sample' | 'pending' | 'unsupported' | 'cloned' | 'designed' | 'failed' | string;
   source?: string;
   language?: string;
   message?: string;
@@ -544,14 +605,23 @@ export interface AssetItem {
 export interface TtsModelOption {
   id: string;
   label: string;
+  price?: string;
+  supports_clone?: boolean;
+  supports_voice_design?: boolean;
+  presets?: string[];
+  description?: string;
 }
 
 export interface TtsProviderInfo {
   id: string;
   label: string;
   supports_clone: boolean;
+  supports_voice_design?: boolean;
   implemented: boolean;
   default_model?: string;
+  default_voice?: string;
+  clone_model?: string;
+  voices?: TtsModelOption[];
   models?: TtsModelOption[];
 }
 
@@ -600,6 +670,27 @@ export async function fetchAssetSources(): Promise<{ items: AssetSourceItem[]; t
 export async function fetchTtsProviders(): Promise<TtsProviderResponse> {
   const resp = await fetch('/api/tts/providers');
   if (!resp.ok) throw new Error('获取语音厂商失败');
+  return resp.json();
+}
+
+export async function designVoice(
+  options: { name?: string; description: string; provider?: string; model?: string; language?: string },
+): Promise<AssetItem & { design?: { provider: string; status: string; message: string; voice_id?: string } }> {
+  const resp = await fetch('/api/assets/voices/design', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: options.name || '',
+      description: options.description,
+      provider: options.provider || '',
+      model: options.model || '',
+      language: options.language || 'zh-CN',
+    }),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: '音色设计保存失败' }));
+    throw new Error(err.detail || '音色设计保存失败');
+  }
   return resp.json();
 }
 

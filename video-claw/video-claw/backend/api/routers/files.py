@@ -1,10 +1,12 @@
 import logging
+import mimetypes
 import os
 import shutil
 import time
 from typing import Optional
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from config import settings
 from models.file_reader import FileReader
@@ -36,7 +38,7 @@ def _path_size(path: str) -> int:
 
 @router.post("/api/upload_file")
 async def upload_file(file: UploadFile = File(...)):
-    allowed_exts = [".docx", ".doc", ".txt", ".md", ".pdf"]
+    allowed_exts = [".docx", ".doc", ".txt", ".md", ".pdf", ".html", ".htm"]
     filename = os.path.basename((file.filename or "upload").replace("\\", "/")) or "upload"
     ext = os.path.splitext(filename)[1].lower()
     if ext not in allowed_exts:
@@ -80,6 +82,18 @@ async def upload_media(file: UploadFile = File(...)):
         "filename": filename,
         "file_path": file_path,
     }
+
+
+@router.get("/api/temp_media/{filename}")
+async def get_temp_media(filename: str):
+    """供前端在页面切换/刷新后回显 TEMP_DIR 里已上传的素材。"""
+    name = os.path.basename(filename)
+    if not name or name in (".", "..") or "\\" in filename or "/" in filename:
+        raise HTTPException(status_code=400, detail="非法的文件名")
+    full_path = os.path.join(settings.TEMP_DIR, name)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(full_path, media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
 
 
 @router.delete("/api/cache/temp")

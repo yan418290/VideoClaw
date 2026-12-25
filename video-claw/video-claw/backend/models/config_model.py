@@ -967,6 +967,21 @@ def _register_latest_models() -> None:
             "type": ["tts"], "concurrency": 10,
             "price_per_1k_char": 0.5, "price_text": "约 ¥5 / 万字符",
         },
+        "mimo-v2.5-tts": {
+            "name": "MiMo-V2.5-TTS（默认配音模型）", "provider": "mimo",
+            "type": ["tts"], "concurrency": 5,
+            "price_per_1k_char": 0, "price_text": "限时免费（¥0）",
+        },
+        "mimo-v2.5-tts-voicedesign": {
+            "name": "MiMo-V2.5-TTS-VoiceDesign（文字设计音色）", "provider": "mimo",
+            "type": ["tts"], "concurrency": 5,
+            "price_per_1k_char": 0, "price_text": "限时免费（¥0）",
+        },
+        "mimo-v2.5-tts-voiceclone": {
+            "name": "MiMo-V2.5-TTS-VoiceClone（克隆声音）", "provider": "mimo",
+            "type": ["tts"], "concurrency": 5,
+            "price_per_1k_char": 0, "price_text": "限时免费（¥0）",
+        },
     }
     for model_id, meta in latest.items():
         models.setdefault(model_id, meta)

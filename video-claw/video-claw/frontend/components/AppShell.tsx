@@ -38,7 +38,7 @@ const PIPELINE_NAV_ITEMS = [
   { href: '/pipelines/action-transfer', label: '动作迁移', hint: '用参考图片和动作视频生成角色动作迁移结果', icon: Repeat2 },
   { href: '/pipelines/digital-human', label: '数字人口播', hint: '基于人物图片和文案生成数字人口播视频', icon: UserRound },
   { href: '/pipelines/short-drama', label: '微短剧带货', hint: '输入产品或店铺，自定义时长生成微短剧剧情带货视频', icon: Flame },
-  { href: '/pipelines/product-promo', label: '产品宣传片', hint: '填写产品信息与卖点，AI 生成分镜脚本并渲染品牌宣传片', icon: Megaphone },
+  { href: '/pipelines/product-promo', label: '产品宣传片', hint: '选视觉模板与节奏表，AI 渲染动效并自动配乐', icon: Megaphone },
   { href: '/pipelines/talk-explainer', label: '口播讲解', hint: '输入讲解主题或口播稿，AI 生成分镜、配音与字幕并合成口播视频', icon: Mic },
   { href: '/pipelines/vibe', label: 'Vibe知识大赏', hint: '一句话选题，逐步确认选题、方案、口播稿、分镜与成片，产出知识短片', icon: Lightbulb },
 ];

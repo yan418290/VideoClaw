@@ -14,12 +14,17 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import PageHeader from '@/components/ui/PageHeader';
+import VoiceField from '@/components/ui/VoiceField';
+import { resolveMimoTtsModel } from '@/app/settings/constants';
 import { notifyError } from '@/lib/notify';
+import { usePersistedState } from '@/lib/persistedForm';
 import {
   fetchApiModels,
+  fetchAssets,
   fetchEffectiveModels,
   fetchTtsProviders,
   type ApiModelOption,
+  type AssetItem,
   type TtsProviderResponse,
 } from '@/lib/workflowApi';
 import {
@@ -44,6 +49,7 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
   const [styles, setStyles] = useState<VibeStyleCatalog | null>(null);
   const [options, setOptions] = useState<VibeOptions | null>(null);
   const [ttsInfo, setTtsInfo] = useState<TtsProviderResponse | null>(null);
+  const [voiceAssets, setVoiceAssets] = useState<AssetItem[]>([]);
   const [imageModels, setImageModels] = useState<ApiModelOption[]>([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
 
@@ -52,31 +58,31 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
   const [history, setHistory] = useState<VibeSession[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = usePersistedState('vibe:instruction', '');
 
   // 创建表单
-  const [idea, setIdea] = useState('');
-  const [requirements, setRequirements] = useState('');
-  const [template, setTemplate] = useState('A');
-  const [duration, setDuration] = useState('quick');
-  const [tier, setTier] = useState('enhanced_light');
-  const [styleMode, setStyleMode] = useState('library');
-  const [styleKey, setStyleKey] = useState('gufeng');
-  const [customStyle, setCustomStyle] = useState<Record<string, string>>({});
-  const [techniques, setTechniques] = useState<string[]>([]);
-  const [ratio, setRatio] = useState('16:9');
+  const [idea, setIdea] = usePersistedState('vibe:idea', '');
+  const [requirements, setRequirements] = usePersistedState('vibe:requirements', '');
+  const [template, setTemplate] = usePersistedState('vibe:template.v2', 'auto');
+  const [duration, setDuration] = usePersistedState('vibe:duration', 'quick');
+  const [tier, setTier] = usePersistedState('vibe:tier.v2', 'basic');
+  const [styleMode, setStyleMode] = usePersistedState('vibe:styleMode', 'library');
+  const [styleKey, setStyleKey] = usePersistedState('vibe:styleKey.v2', 'auto');
+  const [customStyle, setCustomStyle] = usePersistedState<Record<string, string>>('vibe:customStyle', {});
+  const [techniques, setTechniques] = usePersistedState<string[]>('vibe:techniques', []);
+  const [ratio, setRatio] = usePersistedState('vibe:ratio', '16:9');
   const [ratioTip, setRatioTip] = useState('');
-  const [narrationMode, setNarrationMode] = useState('voice');
-  const [ttsProvider, setTtsProvider] = useState('edge');
-  const [ttsVoice, setTtsVoice] = useState('zh-CN-YunjianNeural');
-  const [ttsSpeed, setTtsSpeed] = useState(1);
+  const [narrationMode, setNarrationMode] = usePersistedState('vibe:narrationMode', 'voice');
+  const [ttsProvider, setTtsProvider] = usePersistedState('vibe:ttsProvider', 'mimo');
+  const [ttsVoice, setTtsVoice] = usePersistedState('vibe:ttsVoice', 'mimo_default');
+  const [ttsSpeed, setTtsSpeed] = usePersistedState('vibe:ttsSpeed', 1);
   const [imageModel, setImageModel] = useState('');
   const [videoModel, setVideoModel] = useState('');
-  const [imageResolution, setImageResolution] = useState('1080P');
-  const [videoResolution, setVideoResolution] = useState('');
-  const [quickMode, setQuickMode] = useState(true);
-  const [family, setFamily] = useState('all');
-  const [styleQuery, setStyleQuery] = useState('');
+  const [imageResolution, setImageResolution] = usePersistedState('vibe:imageResolution', '1080P');
+  const [videoResolution, setVideoResolution] = usePersistedState('vibe:videoResolution', '');
+  const [quickMode, setQuickMode] = usePersistedState('vibe:quickMode', true);
+  const [family, setFamily] = usePersistedState('vibe:family', 'all');
+  const [styleQuery, setStyleQuery] = usePersistedState('vibe:styleQuery', '');
 
   const [textModel, setTextModel] = useState('');
 
@@ -86,17 +92,19 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
     let alive = true;
     (async () => {
       try {
-        const [styleData, optionData, ttsData, images] = await Promise.all([
+        const [styleData, optionData, ttsData, images, voiceData] = await Promise.all([
           fetchVibeStyles(),
           fetchVibeOptions(),
           fetchTtsProviders().catch((error) => { notifyError(error, '获取语音厂商列表失败'); return null; }),
           fetchApiModels({ mediaType: 'image' }).catch(() => [] as ApiModelOption[]),
+          fetchAssets('voice').catch(() => ({ items: [] as AssetItem[] })),
         ]);
         if (!alive) return;
         setStyles(styleData);
         setOptions(optionData);
         setTtsInfo(ttsData);
         setImageModels(images);
+        setVoiceAssets(voiceData.items || []);
         if (images.length) setImageModel(current => current || images[0].id);
       } catch (e: any) {
         setNotice(e?.message || '加载配置失败');
@@ -191,6 +199,20 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
 
   const families = styles?.families || [];
   const allStyles = styles?.styles || [];
+  const ttsProviderInfo = ttsInfo?.providers?.find(item => item.id === ttsProvider);
+  const ttsVoiceOptions = ttsProvider === 'edge'
+    ? EDGE_VOICES.map(id => ({ value: id, label: id }))
+    : [
+        ...(ttsProviderInfo?.voices || [])
+          .filter(item => item.id)
+          .map(item => ({ value: item.id, label: item.label || item.id })),
+        ...voiceAssets
+          .filter(item => item.voice?.provider === ttsProvider && !!item.voice?.voice_id)
+          .map(item => ({
+            value: item.voice?.voice_id || '',
+            label: `${item.name}${item.voice?.status === 'designed' || item.voice?.model === 'mimo-v2.5-tts-voicedesign' ? '（设计）' : '（克隆）'}`,
+          })),
+      ];
   const filteredStyles = useMemo(() => {
     const query = styleQuery.trim().toLowerCase();
     return allStyles.filter(item => {
@@ -219,16 +241,17 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
       const created = await createVibeSession({
         idea: idea.trim(),
         requirements: requirements.trim(),
-        template,
-        duration,
-        tier,
-        style_key: styleKey,
-        style_mode: styleMode,
+        template: quickMode ? 'auto' : template,
+        duration: quickMode ? 'quick' : duration,
+        tier: quickMode ? 'basic' : tier,
+        style_key: quickMode ? 'auto' : styleKey,
+        style_mode: quickMode ? 'library' : styleMode,
         custom_style: customStyle,
         techniques,
         ratio,
         narration_mode: narrationMode,
         tts_provider: ttsProvider,
+        tts_model: ttsProvider === 'mimo' ? resolveMimoTtsModel(ttsVoice, voiceAssets) : undefined,
         tts_voice: ttsVoice,
         tts_speed: ttsSpeed,
         image_model: imageModel,
@@ -384,7 +407,10 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
                   <FieldLabel>母版结构</FieldLabel>
                   <div className="mt-1.5">
                     <OptionCards
-                      items={(options?.templates || []).map(item => ({ id: item.id, name: `${item.id} · ${item.name}`, desc: item.fit }))}
+                      items={[
+                        { id: 'auto', name: '不限', desc: '根据用户需求选择最佳选项' },
+                        ...(options?.templates || []).map(item => ({ id: item.id, name: `${item.id} · ${item.name}`, desc: item.fit })),
+                      ]}
                       value={template}
                       onChange={setTemplate}
                     />
@@ -449,6 +475,19 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
                       className="ml-auto w-36 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setStyleKey('auto')}
+                    className={clsx(
+                      'mt-2 w-full rounded-xl border px-3 py-2 text-left text-[11px] transition',
+                      styleKey === 'auto'
+                        ? 'border-[rgba(255,45,85,0.4)] bg-[rgba(255,45,85,0.14)] text-white'
+                        : 'border-white/10 bg-white/[0.04] text-white/55 hover:border-white/25 hover:bg-white/[0.08] hover:text-white',
+                    )}
+                  >
+                    <span className="font-medium">不限</span>
+                    <span className="ml-2 opacity-70">根据用户需求选择最佳选项</span>
+                  </button>
                   <div className="mt-2 grid max-h-[330px] grid-cols-2 gap-2 overflow-y-auto pr-1 md:grid-cols-4">
                     {filteredStyles.map(item => (
                       <button
@@ -590,37 +629,38 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
-                    <FieldLabel>配音音色</FieldLabel>
-                    <div className="mt-1.5 flex gap-1.5">
-                      <select
-                        value={ttsProvider}
-                        onChange={e => setTtsProvider(e.target.value)}
-                        className="h-9 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
-                      >
-                        {(ttsInfo?.providers || [{ id: 'edge', label: '默认 TTS', supports_clone: false, implemented: true }]).map(item => (
-                          <option key={item.id} value={item.id}>{item.label}</option>
-                        ))}
-                      </select>
-                      {ttsProvider === 'edge' ? (
-                        <select
-                          value={ttsVoice}
-                          onChange={e => setTtsVoice(e.target.value)}
-                          className="h-9 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
-                        >
-                          {EDGE_VOICES.map(voice => (
-                            <option key={voice} value={voice}>{voice}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          value={ttsVoice}
-                          onChange={e => setTtsVoice(e.target.value)}
-                          placeholder="音色 ID"
-                          className="h-9 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
-                        />
-                      )}
-                    </div>
+                    <FieldLabel>配音厂商</FieldLabel>
+                    <select
+                      value={ttsProvider}
+                      onChange={e => {
+                        const next = e.target.value;
+                        setTtsProvider(next);
+                        const info = ttsInfo?.providers?.find(item => item.id === next);
+                        setTtsVoice(info?.default_voice || (next === 'mimo' ? 'mimo_default' : next === 'edge' ? 'zh-CN-YunjianNeural' : ''));
+                      }}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
+                    >
+                      {(ttsInfo?.providers || [{ id: 'mimo', label: '小米 MiMo（限时免费）', supports_clone: true, implemented: true, default_model: 'mimo-v2.5-tts', default_voice: 'mimo_default' }]).map(item => (
+                        <option key={item.id} value={item.id}>{item.label}</option>
+                      ))}
+                    </select>
                   </div>
+                  <VoiceField
+                    label="配音音色"
+                    value={ttsVoice}
+                    onChange={setTtsVoice}
+                    options={ttsVoiceOptions}
+                    placeholder="选择预置音色 / 克隆 / 设计音色，或手动输入"
+                    selectPlaceholder="从下拉列表选择音色…"
+                    hint={
+                      ttsProvider === 'mimo'
+                        ? `MiMo 自动模型：${resolveMimoTtsModel(ttsVoice, voiceAssets)}`
+                        : undefined
+                    }
+                    labelClassName="text-[11px] font-medium text-white/50"
+                    theme="dark"
+                    compact
+                  />
                   <div>
                     <FieldLabel>语速</FieldLabel>
                     <div className="mt-1.5 flex items-center gap-2">
@@ -663,11 +703,11 @@ export default function VibeStudio({ initialSessionId }: { initialSessionId?: st
 
             {quickMode && (
               <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-white/45">
-                <span className="rounded-md bg-white/[0.06] px-2 py-1">母版 {(options?.templates || []).find(item => item.id === template)?.name || '猜谜概念片'}</span>
+                <span className="rounded-md bg-white/[0.06] px-2 py-1">母版 不限（自动匹配）</span>
                 <span className="rounded-md bg-white/[0.06] px-2 py-1">速览 45–60s</span>
-                <span className="rounded-md bg-white/[0.06] px-2 py-1">增强·轻</span>
-                <span className="rounded-md bg-white/[0.06] px-2 py-1">风格 {selectedStyle?.name || '古风'}</span>
-                <span className="rounded-md bg-white/[0.06] px-2 py-1">{ratio} · 有旁白</span>
+                <span className="rounded-md bg-white/[0.06] px-2 py-1">基础档</span>
+                <span className="rounded-md bg-white/[0.06] px-2 py-1">风格 不限（自动匹配）</span>
+                <span className="rounded-md bg-white/[0.06] px-2 py-1">{ratio} · {narrationMode === 'voice' ? '有旁白' : '无旁白'}</span>
               </div>
             )}
 

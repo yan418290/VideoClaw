@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import PageHeader from '@/components/ui/PageHeader';
+import VoiceField from '@/components/ui/VoiceField';
+import { MIMO_TTS_MODELS, resolveMimoTtsModel } from '@/app/settings/constants';
 import { notifyError } from '@/lib/notify';
+import { usePersistedState } from '@/lib/persistedForm';
 import {
   createShortDramaSession,
   fetchApiModels,
@@ -37,10 +40,10 @@ import {
   type StandardTemplateOption,
   type TtsProviderInfo,
 } from '@/lib/workflowApi';
-import { VIDEO_RATIOS, VIDEO_RESOLUTIONS, type ProviderGroup } from '@/config/models';
+import { VIDEO_RATIOS, VIDEO_RESOLUTIONS } from '@/config/models';
 import BrandHeader from '@/components/BrandHeader';
 import ShortDramaWorkflow from '@/components/pipelines/ShortDramaWorkflow';
-import { MediaUploadField, NumberField, SelectField, TextInput } from './PipelineFormFields';
+import { MediaUploadField, NumberField, TextInput } from './PipelineFormFields';
 import { TaskResult } from './TaskResult';
 import { TemplatePreviewCard } from './TemplatePreviewCard';
 import { PipelineHistory } from './PipelineHistory';
@@ -65,6 +68,8 @@ interface PipelinePageProps {
 export default function PipelinePage({ pipeline, title, subtitle }: PipelinePageProps) {
   const searchParams = useSearchParams();
   const TitleIcon = PIPELINE_TITLE_ICONS[pipeline];
+  // 草稿按流水线隔离，避免四个项目共用一套草稿
+  const draftKey = (name: string) => `std:${pipeline}:${name}`;
   const [showSettings, setShowSettings] = useState(false);
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -72,29 +77,29 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
   const [task, setTask] = useState<PipelineTask | null>(null);
   const [videoModels, setVideoModels] = useState<ApiModelOption[]>([]);
 
-  const [text, setText] = useState('');
-  const [standardMode, setStandardMode] = useState<'inspiration' | 'copy'>('inspiration');
-  const [standardVideoMode, setStandardVideoMode] = useState<'image_concat' | 'dynamic_video'>('image_concat');
+  const [text, setText] = usePersistedState(draftKey('text'), '');
+  const [standardMode, setStandardMode] = usePersistedState<'inspiration' | 'copy'>(draftKey('standardMode'), 'inspiration');
+  const [standardVideoMode, setStandardVideoMode] = usePersistedState<'image_concat' | 'dynamic_video'>(draftKey('standardVideoMode'), 'image_concat');
   const [templateMode, setTemplateMode] = useState(pipeline === 'standard');
-  const [templateMediaKind, setTemplateMediaKind] = useState<'image' | 'video'>('image');
+  const [templateMediaKind, setTemplateMediaKind] = usePersistedState<'image' | 'video'>(draftKey('templateMediaKind'), 'image');
   const [templates, setTemplates] = useState<StandardTemplateOption[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const [templateFieldValues, setTemplateFieldValues] = useState<Record<string, string>>({});
-  const [titleValue, setTitleValue] = useState('');
-  const [standardSegmentCount, setStandardSegmentCount] = useState(6);
-  const [enableSubtitles, setEnableSubtitles] = useState(false);
-  const [subtitleRenderMode, setSubtitleRenderMode] = useState<'postprocess' | 'image_model'>('postprocess');
-  const [promptText, setPromptText] = useState('');
-  const [imagePath, setImagePath] = useState('');
-  const [videoPath, setVideoPath] = useState('');
-  const [characterImage, setCharacterImage] = useState('');
-  const [goodsImage, setGoodsImage] = useState('');
-  const [goodsTitle, setGoodsTitle] = useState('');
-  const [goodsText, setGoodsText] = useState('');
-  const [productName, setProductName] = useState('');
-  const [productImage, setProductImage] = useState('');
-  const [extraRequirements, setExtraRequirements] = useState('');
-  const [dramaType, setDramaType] = useState('AI选择');
+  const [selectedTemplateId, setSelectedTemplateId] = usePersistedState(draftKey('selectedTemplateId'), '');
+  const [templateFieldValues, setTemplateFieldValues] = usePersistedState<Record<string, string>>(draftKey('templateFieldValues'), {});
+  const [titleValue, setTitleValue] = usePersistedState(draftKey('titleValue'), '');
+  const [standardSegmentCount, setStandardSegmentCount] = usePersistedState(draftKey('standardSegmentCount'), 6);
+  const [enableSubtitles, setEnableSubtitles] = usePersistedState(draftKey('enableSubtitles'), false);
+  const [subtitleRenderMode, setSubtitleRenderMode] = usePersistedState<'postprocess' | 'image_model'>(draftKey('subtitleRenderMode'), 'postprocess');
+  const [promptText, setPromptText] = usePersistedState(draftKey('promptText'), '');
+  const [imagePath, setImagePath] = usePersistedState(draftKey('imagePath'), '');
+  const [videoPath, setVideoPath] = usePersistedState(draftKey('videoPath'), '');
+  const [characterImage, setCharacterImage] = usePersistedState(draftKey('characterImage'), '');
+  const [goodsImage, setGoodsImage] = usePersistedState(draftKey('goodsImage'), '');
+  const [goodsTitle, setGoodsTitle] = usePersistedState(draftKey('goodsTitle'), '');
+  const [goodsText, setGoodsText] = usePersistedState(draftKey('goodsText'), '');
+  const [productName, setProductName] = usePersistedState(draftKey('productName'), '');
+  const [productImage, setProductImage] = usePersistedState(draftKey('productImage'), '');
+  const [extraRequirements, setExtraRequirements] = usePersistedState(draftKey('extraRequirements'), '');
+  const [dramaType, setDramaType] = usePersistedState(draftKey('dramaType'), 'AI选择');
   const [shortDramaMode, setShortDramaMode] = useState<'step' | 'oneclick'>('step');
   const [sdSession, setSdSession] = useState<ShortDramaSession | null>(null);
 
@@ -102,16 +107,16 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
   const [llmModel, setLlmModel] = useState('qwen3.5-plus');
   const [imageModel, setImageModel] = useState('wan2.7-image');
   const [videoModel, setVideoModel] = useState('wan2.7-i2v');
-  const [ratio, setRatio] = useState('9:16');
-  const [videoResolution, setVideoResolution] = useState('720P');
-  const [duration, setDuration] = useState(5);
-  const [ttsVoice, setTtsVoice] = useState('zh-CN-YunjianNeural');
+  const [ratio, setRatio] = usePersistedState(draftKey('ratio'), '9:16');
+  const [videoResolution, setVideoResolution] = usePersistedState(draftKey('videoResolution'), '720P');
+  const [duration, setDuration] = usePersistedState(draftKey('duration'), 5);
+  const [ttsVoice, setTtsVoice] = useState('mimo_default');
   const [ttsSpeed, setTtsSpeed] = useState(1);
-  const [ttsProvider, setTtsProvider] = useState('edge');
-  const [ttsModel, setTtsModel] = useState('');
+  const [ttsProvider, setTtsProvider] = useState('mimo');
+  const [ttsModel, setTtsModel] = useState('mimo-v2.5-tts');
   const [ttsProviders, setTtsProviders] = useState<TtsProviderInfo[]>([]);
   const [voiceAssets, setVoiceAssets] = useState<AssetItem[]>([]);
-  const [negativePrompt, setNegativePrompt] = useState('');
+  const [negativePrompt, setNegativePrompt] = usePersistedState(draftKey('negativePrompt'), '');
   const [durationGuard, setDurationGuard] = useState<DurationGuard | null>(null);
 
   const videoDurationCapability = useMemo<DurationCapability | null>(() => {
@@ -127,39 +132,66 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
     return `当前模型 ${range}，总时长可不限，超出会自动分段接力生成`;
   }, [videoDurationCapability]);
 
-  const ttsVoiceGroups = useMemo<ProviderGroup[]>(() => {
-    if (ttsProvider === 'edge') return TTS_VOICE_GROUPS;
-    const cloned = voiceAssets.filter(
-      asset => asset.voice?.status === 'cloned' && asset.voice?.provider === ttsProvider && asset.voice?.voice_id,
-    );
-    if (cloned.length) {
+  const ttsVoiceSuggestions = useMemo<Array<{ id: string; label: string }>>(() => {
+    if (ttsProvider === 'edge') {
+      return TTS_VOICE_GROUPS.flatMap(group =>
+        group.models.map(model => ({ id: model.id, label: `${model.label} · ${group.label}` })),
+      );
+    }
+    const providerInfo = ttsProviders.find(item => item.id === ttsProvider);
+    const cloned = voiceAssets
+      .filter(
+        asset =>
+          !!asset.voice?.voice_id &&
+          asset.voice?.provider === ttsProvider &&
+          (asset.voice?.status === 'cloned' ||
+            asset.voice?.model === MIMO_TTS_MODELS.clone ||
+            asset.voice?.source === 'clone') &&
+          asset.voice?.model !== MIMO_TTS_MODELS.design,
+      )
+      .map(asset => ({ id: asset.voice!.voice_id as string, label: asset.name }));
+    const designed = voiceAssets
+      .filter(
+        asset =>
+          !!asset.voice?.voice_id &&
+          asset.voice?.provider === ttsProvider &&
+          (asset.voice?.status === 'designed' ||
+            asset.voice?.model === MIMO_TTS_MODELS.design ||
+            asset.voice?.source === 'design'),
+      )
+      .map(asset => ({ id: asset.voice!.voice_id as string, label: `${asset.name}（设计）` }));
+    if (ttsProvider === 'mimo') {
       return [
-        {
-          provider: 'my-voices',
-          label: '我的声音',
-          models: cloned.map(asset => ({ id: asset.voice!.voice_id as string, label: asset.name })),
-        },
+        ...(providerInfo?.voices || [])
+          .filter(item => item.id)
+          .map(item => ({ id: item.id, label: item.label || item.id })),
+        ...cloned,
+        ...designed,
       ];
     }
     return [
-      {
-        provider: 'my-voices-empty',
-        label: '我的声音',
-        models: [{ id: '', label: '暂无可选音色，请先在「我的资产 > 声音」中克隆' }],
-      },
+      ...(providerInfo?.voices || []).filter(item => item.id).map(item => ({ id: item.id, label: item.label || item.id })),
+      ...cloned,
     ];
-  }, [ttsProvider, voiceAssets]);
+  }, [ttsProvider, ttsModel, ttsProviders, voiceAssets]);
 
   const ttsProviderOptions = ttsProviders.length
     ? ttsProviders
-    : [{ id: 'edge', label: '微软 Edge TTS（免费）', supports_clone: false, implemented: true } as TtsProviderInfo];
+    : [
+        { id: 'mimo', label: '小米 MiMo（限时免费）', supports_clone: true, implemented: true, default_model: 'mimo-v2.5-tts', default_voice: 'mimo_default' },
+        { id: 'edge', label: '微软 Edge TTS（免费）', supports_clone: false, implemented: true, default_voice: 'zh-CN-YunjianNeural' },
+        { id: 'custom', label: '自定义（OpenAI 兼容 TTS）', supports_clone: false, implemented: true, default_model: 'tts-1', default_voice: 'alloy' },
+      ] as TtsProviderInfo[];
 
   const currentTtsProvider = ttsProviders.find(item => item.id === ttsProvider);
+  const mimoAutoModel = ttsProvider === 'mimo' ? resolveMimoTtsModel(ttsVoice, voiceAssets) : '';
+  const effectiveTtsModel = ttsProvider === 'mimo' ? mimoAutoModel : ttsModel;
+  const currentTtsModelInfo = currentTtsProvider?.models?.find(item => item.id === effectiveTtsModel);
 
   const handleTtsProviderChange = (next: string) => {
     setTtsProvider(next);
     const providerInfo = ttsProviders.find(item => item.id === next);
-    setTtsModel(providerInfo?.default_model || '');
+    setTtsModel(providerInfo?.default_model || (next === 'mimo' ? 'mimo-v2.5-tts' : ''));
     if (next === 'edge') {
       setTtsVoice('zh-CN-YunjianNeural');
       return;
@@ -168,10 +200,51 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
       setTtsVoice('');
       return;
     }
+    if (next === 'mimo') {
+      setTtsVoice(providerInfo?.default_voice || 'mimo_default');
+      return;
+    }
     const firstCloned = voiceAssets.find(
       asset => asset.voice?.status === 'cloned' && asset.voice?.provider === next && asset.voice?.voice_id,
     );
-    setTtsVoice(firstCloned?.voice?.voice_id || '');
+    setTtsVoice(firstCloned?.voice?.voice_id || providerInfo?.default_voice || '');
+  };
+
+  const handleTtsModelChange = (nextModel: string) => {
+    setTtsModel(nextModel);
+    if (ttsProvider !== 'mimo') return;
+    const presetIds = (ttsProviders.find(item => item.id === 'mimo')?.voices || []).map(item => item.id);
+    const isCloned = ttsVoice.startsWith('mimo_vc_') || ttsVoice.startsWith('data:audio/');
+    if (nextModel === MIMO_TTS_MODELS.design) {
+      if (!ttsVoice || presetIds.includes(ttsVoice) || isCloned) {
+        setTtsVoice('自然、清晰、标准的普通话旁白音色');
+      }
+    } else if (nextModel === MIMO_TTS_MODELS.clone) {
+      if (!isCloned) {
+        const firstCloned = voiceAssets.find(
+          asset =>
+            asset.voice?.provider === 'mimo' &&
+            asset.voice?.voice_id &&
+            (asset.voice?.status === 'cloned' ||
+              asset.voice?.model === MIMO_TTS_MODELS.clone ||
+              asset.voice?.source === 'clone') &&
+            asset.voice?.model !== MIMO_TTS_MODELS.design,
+        );
+        setTtsVoice(firstCloned?.voice?.voice_id || '');
+      }
+    } else if (!presetIds.includes(ttsVoice)) {
+      setTtsVoice('mimo_default');
+    }
+  };
+
+  const handleTtsVoiceChange = (value: string) => {
+    setTtsVoice(value);
+    if (ttsProvider === 'mimo') {
+      setTtsModel(resolveMimoTtsModel(value, voiceAssets));
+      return;
+    }
+    const matched = voiceAssets.find(asset => asset.voice?.voice_id === value);
+    if (matched?.voice?.model) setTtsModel(matched.voice.model);
   };
 
   useEffect(() => {
@@ -488,7 +561,7 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
             subtitle_template_fields: templateMode ? templateFieldValues : undefined,
             template_media_kind: templateMode ? templateMediaKind : undefined,
             tts_provider: ttsProvider,
-            tts_model: ttsModel,
+            tts_model: effectiveTtsModel,
             tts_voice: ttsVoice,
             tts_speed: ttsSpeed,
             style_control: negativePrompt || undefined,
@@ -518,7 +591,7 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
               video_ratio: ratio,
               video_resolution: videoResolution,
               tts_provider: ttsProvider,
-              tts_model: ttsModel,
+              tts_model: effectiveTtsModel,
               tts_voice: ttsVoice,
               tts_speed: ttsSpeed,
               negative_prompt: negativePrompt || undefined,
@@ -939,12 +1012,20 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
                         </select>
                       </label>
                       {ttsProvider !== 'edge' && (
-                        currentTtsProvider?.models && currentTtsProvider.models.length > 0 ? (
+                        ttsProvider === 'mimo' ? (
+                          <label className="flex flex-col gap-1.5 min-w-0">
+                            <span className="text-[11px] font-medium text-white/50">TTS 模型（自动）</span>
+                            <div className="flex h-10 items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[13px] text-white/80">
+                              <span className="truncate">{currentTtsModelInfo?.label || mimoAutoModel || 'MiMo-V2.5-TTS'}</span>
+                              <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/40">按音色自动</span>
+                            </div>
+                          </label>
+                        ) : currentTtsProvider?.models && currentTtsProvider.models.length > 0 ? (
                           <label className="flex flex-col gap-1.5 min-w-0">
                             <span className="text-[11px] font-medium text-white/50">TTS 模型</span>
                             <select
                               value={ttsModel}
-                              onChange={e => setTtsModel(e.target.value)}
+                              onChange={e => handleTtsModelChange(e.target.value)}
                               className="h-10 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[13px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
                             >
                               {currentTtsProvider.models.map(item => (
@@ -953,22 +1034,31 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
                             </select>
                           </label>
                         ) : (
-                          <TextInput label="TTS 模型" value={ttsModel} onChange={setTtsModel} placeholder="例如 tts-1" />
+                          <TextInput label="TTS 模型" value={ttsModel} onChange={handleTtsModelChange} placeholder="例如 tts-1" />
                         )
                       )}
-                      {ttsProvider === 'custom' ? (
-                        <TextInput label="TTS 声音" value={ttsVoice} onChange={setTtsVoice} placeholder="音色 ID，例如 alloy" />
-                      ) : (
-                        <SelectField
-                          label="TTS 声音"
-                          value={ttsVoice}
-                          onChange={value => {
-                            setTtsVoice(value);
-                            const matched = voiceAssets.find(asset => asset.voice?.voice_id === value);
-                            if (matched?.voice?.model) setTtsModel(matched.voice.model);
-                          }}
-                          groups={ttsVoiceGroups}
-                        />
+                      <VoiceField
+                        label="TTS 声音"
+                        value={ttsVoice}
+                        onChange={handleTtsVoiceChange}
+                        options={ttsVoiceSuggestions.map(item => ({ value: item.id, label: item.label }))}
+                        placeholder={
+                          ttsProvider === 'custom'
+                            ? '音色 ID，例如 alloy'
+                            : ttsProvider === 'mimo' && effectiveTtsModel === MIMO_TTS_MODELS.design
+                              ? '例如：温柔知性的年轻女声'
+                              : ttsProvider === 'mimo' && effectiveTtsModel === MIMO_TTS_MODELS.clone
+                                ? '克隆音色 ID 或 data URI'
+                                : '选择下拉项或手动输入音色 ID'
+                        }
+                        selectPlaceholder={ttsProvider === 'edge' ? '从下拉列表选择 Edge 音色…' : '从下拉列表选择音色…'}
+                        labelClassName="text-[11px] font-medium text-white/50"
+                        theme="dark"
+                      />
+                      {currentTtsModelInfo?.description && (
+                        <p className="text-[11px] leading-4 text-white/35 md:col-span-2">
+                          {currentTtsModelInfo.label}：{currentTtsModelInfo.description}
+                        </p>
                       )}
                       <NumberField label="TTS 速度" value={ttsSpeed} onChange={setTtsSpeed} min={0.5} max={2} />
                     </>
@@ -1072,3 +1162,4 @@ export default function PipelinePage({ pipeline, title, subtitle }: PipelinePage
     </div>
   );
 }
+

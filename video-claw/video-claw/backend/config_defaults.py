@@ -74,6 +74,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "base_url": "https://api.minimax.cn/v1",
             "enable_proxy": False,
         },
+        "mimo": {
+            "api_key": "",
+            "base_url": "https://api.xiaomimimo.com/v1",
+            "enable_proxy": False,
+        },
         "hunyuan": {
             "api_key": "",
             "base_url": "https://tokenhub.tencentmaas.com/v1",
@@ -162,9 +167,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "video_reference": "wan2.7-r2v",
     },
     "tts": {
-        "provider": "edge",
-        "model": "",
-        "voice": "zh-CN-YunjianNeural",
+        "provider": "mimo",
+        "model": "mimo-v2.5-tts",
+        "voice": "mimo_default",
         "speed": 1.0,
         "custom": {
             "base_url": "https://api.openai.com/v1",

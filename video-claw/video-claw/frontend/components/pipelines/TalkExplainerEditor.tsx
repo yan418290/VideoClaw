@@ -10,20 +10,25 @@ import {
   Clapperboard,
   Info,
   Loader2,
+  Play,
   Plus,
   Save,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import clsx from 'clsx';
 import BrandHeader from '@/components/BrandHeader';
 import { notifyError } from '@/lib/notify';
 import {
+  cancelPipelineTask,
   fetchPipelineTask,
   fetchPipelineTasks,
   fetchTalkExplainerThumbnails,
   previewTalkExplainerCard,
   startTalkExplainerPipeline,
+  subscribePipelineTask,
   type PipelineTask,
+  type PipelineTaskEvent,
 } from '@/lib/workflowApi';
 
 const RATIOS = ['16:9', '9:16', '1:1'] as const;
@@ -69,8 +74,8 @@ const DEFAULT_META: ProjectMeta = {
   references: [],
   videos: [],
   bgmPath: '',
-  ttsProvider: 'edge',
-  ttsVoice: 'zh-CN-YunjianNeural',
+  ttsProvider: 'mimo',
+  ttsVoice: 'mimo_default',
   ttsSpeed: 1.0,
   subtitle: true,
 };
@@ -126,6 +131,9 @@ export default function TalkExplainerEditor() {
   const [saving, setSaving] = useState(false);
   const [ratioHintOpen, setRatioHintOpen] = useState(false);
   const [error, setError] = useState('');
+  const [pendingTask, setPendingTask] = useState<PipelineTask | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [cancellingPending, setCancellingPending] = useState(false);
   const [previewHtml, setPreviewHtml] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
 
@@ -161,10 +169,20 @@ export default function TalkExplainerEditor() {
         }
         if (!alive) return;
 
+        if (target && ['pending', 'running'].includes(target.status)) {
+          setPendingTask(target);
+          setShots([]);
+          return;
+        }
+        setPendingTask(null);
+
         const output = target?.output || {};
         const rawShots: any[] = Array.isArray(output.shots) ? output.shots : [];
         if (!target || !rawShots.length) {
-          setError('没有找到可分镜编辑的已完成口播讲解，请先回到创作页生成一条。');
+          setError(
+            target?.error ||
+              (target?.status === 'cancelled' ? '任务已取消' : '没有找到可分镜编辑的已完成口播讲解，请先回到创作页生成一条。'),
+          );
           setShots([]);
           return;
         }
@@ -190,8 +208,8 @@ export default function TalkExplainerEditor() {
           references,
           videos,
           bgmPath: input.bgm_path || '',
-          ttsProvider: input.tts_provider || 'edge',
-          ttsVoice: input.tts_voice || 'zh-CN-YunjianNeural',
+          ttsProvider: input.tts_provider || 'mimo',
+          ttsVoice: input.tts_voice || 'mimo_default',
           ttsSpeed: typeof input.tts_speed === 'number' ? input.tts_speed : 1.0,
           subtitle: typeof input.subtitle === 'boolean' ? input.subtitle : true,
         });
@@ -226,7 +244,70 @@ export default function TalkExplainerEditor() {
     return () => {
       alive = false;
     };
-  }, [requestedTask]);
+  }, [requestedTask, reloadTick]);
+
+  // 任务未完成时订阅进度；完成后重新载入分镜
+  useEffect(() => {
+    if (!pendingTask || !['pending', 'running'].includes(pendingTask.status)) return;
+    const taskId = pendingTask.task_id;
+    const sync = async () => {
+      try {
+        const fresh = await fetchPipelineTask(taskId);
+        if (fresh.status === 'completed') {
+          setPendingTask(null);
+          setReloadTick(value => value + 1);
+        } else if (!['pending', 'running'].includes(fresh.status)) {
+          setPendingTask(null);
+          setError(fresh.error || (fresh.status === 'cancelled' ? '任务已取消' : '任务生成失败'));
+        } else {
+          setPendingTask(prev => (prev && prev.task_id === taskId ? fresh : prev));
+        }
+      } catch {
+        // 单次轮询失败忽略，定时器与 SSE 会继续同步
+      }
+    };
+    const timer = setInterval(() => {
+      sync().catch(() => undefined);
+    }, 3000);
+    const unsubscribe = subscribePipelineTask(
+      taskId,
+      (event: PipelineTaskEvent) => {
+        if (event.type === 'snapshot' || event.type === 'progress') {
+          setPendingTask(prev =>
+            prev && prev.task_id === event.task_id
+              ? { ...prev, status: event.status || prev.status, progress: event.progress ?? prev.progress }
+              : prev,
+          );
+          return;
+        }
+        sync().catch(() => undefined);
+      },
+      () => undefined,
+    );
+    return () => {
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [pendingTask?.task_id, pendingTask?.status]);
+
+  const cancelPending = async () => {
+    if (!pendingTask || cancellingPending) return;
+    setCancellingPending(true);
+    try {
+      const fresh = await cancelPipelineTask(pendingTask.task_id);
+      if (fresh.status === 'completed') {
+        setPendingTask(null);
+        setReloadTick(value => value + 1);
+      } else {
+        setPendingTask(null);
+        setError('任务已取消');
+      }
+    } catch (e: any) {
+      notifyError(e, '取消生成失败');
+    } finally {
+      setCancellingPending(false);
+    }
+  };
 
   useEffect(() => {
     const shot = shots[selected];
@@ -346,7 +427,8 @@ export default function TalkExplainerEditor() {
           })),
         },
       });
-      router.push(`/pipelines/talk-explainer?task=${started.task_id}`);
+      router.replace(`/pipelines/talk-explainer/editor?task=${started.task_id}`);
+      setSaving(false);
     } catch (e: any) {
       setError(e?.message || '保存失败');
       setSaving(false);
@@ -354,6 +436,7 @@ export default function TalkExplainerEditor() {
   };
 
   const durationOutOfRange = totalDuration < 15 || totalDuration > 300;
+  const finalVideoHref = assetHref(sourceTask?.output?.video as string | undefined);
 
   return (
     <div className="min-h-screen bg-gray-50/50 overflow-y-auto">
@@ -386,6 +469,17 @@ export default function TalkExplainerEditor() {
             <span className={clsx('text-xs', durationOutOfRange ? 'text-red-500' : 'text-gray-400')}>
               总时长 {totalDuration.toFixed(1)}s
             </span>
+            {finalVideoHref && (
+              <a
+                href={finalVideoHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs text-blue-600 transition-colors hover:bg-blue-100"
+              >
+                <Play className="h-3.5 w-3.5" />
+                查看上次成片
+              </a>
+            )}
             <button
               type="button"
               onClick={() => save().catch((error) => notifyError(error, '保存分镜失败'))}
@@ -405,6 +499,35 @@ export default function TalkExplainerEditor() {
           <div className="flex h-64 items-center justify-center gap-2 text-sm text-gray-400">
             <Loader2 className="h-4 w-4 animate-spin" />
             正在载入分镜…
+          </div>
+        ) : pendingTask ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-10 shadow-sm">
+            <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
+              <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+              <div className="text-sm text-gray-600">
+                {pendingTask.status === 'pending'
+                  ? '任务排队中，马上开始生成…'
+                  : pendingTask.message || 'AI 正在生成口播稿与分镜并渲染成片…'}
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className="h-full rounded-full bg-blue-500 transition-all"
+                  style={{ width: `${Math.max(0, Math.min(100, pendingTask.progress || 0))}%` }}
+                />
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-gray-400">
+                <span>{Math.max(0, Math.min(100, pendingTask.progress || 0))}% · 完成后自动进入编辑</span>
+                <button
+                  type="button"
+                  onClick={() => cancelPending().catch((error) => notifyError(error, '取消生成失败'))}
+                  disabled={cancellingPending}
+                  className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                >
+                  {cancellingPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <XCircle className="h-3 w-3" />}
+                  取消生成
+                </button>
+              </div>
+            </div>
           </div>
         ) : !shots.length ? (
           <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center text-sm text-gray-500">

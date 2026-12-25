@@ -39,6 +39,8 @@ class FileReader:
             return FileReader._extract_plain_text(file_path)
         elif ext == ".pdf":
             return FileReader._extract_pdf(file_path)
+        elif ext in [".html", ".htm"]:
+            return FileReader._extract_html(file_path)
         else:
             logger.error(f"不支持的文件格式: {ext}")
             return ""
@@ -98,7 +100,46 @@ class FileReader:
             return "[错误: 后端未安装 PDF 解析插件]"
         except Exception as e:
             logger.error(f"解析 PDF 失败: {e}")
+            return "[错误: 该 PDF 无法提取文字，可能是扫描版/图片型 PDF，请改用可复制文本的 PDF 或 Word 文档]"
+
+    @staticmethod
+    def _extract_html(file_path: str) -> str:
+        import re
+        from html.parser import HTMLParser
+
+        class _TextExtractor(HTMLParser):
+            SKIP_TAGS = {"script", "style", "noscript", "template"}
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.parts: list[str] = []
+                self._skip_depth = 0
+
+            def handle_starttag(self, tag, attrs):
+                if tag in self.SKIP_TAGS:
+                    self._skip_depth += 1
+
+            def handle_endtag(self, tag):
+                if tag in self.SKIP_TAGS and self._skip_depth > 0:
+                    self._skip_depth -= 1
+
+            def handle_data(self, data):
+                if self._skip_depth == 0:
+                    text = data.strip()
+                    if text:
+                        self.parts.append(text)
+
+        html_text = FileReader._extract_plain_text(file_path)
+        if not html_text:
             return ""
+        parser = _TextExtractor()
+        try:
+            parser.feed(html_text)
+            parser.close()
+        except Exception as e:
+            logger.warning(f"HTML 结构异常，退回标签剥离: {e}")
+            return re.sub(r"<[^>]+>", " ", html_text).strip()
+        return "\n".join(parser.parts)
 
     @staticmethod
     def format_as_prompt(filename: str, content: str) -> str:

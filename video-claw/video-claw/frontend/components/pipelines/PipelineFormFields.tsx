@@ -44,22 +44,28 @@ export function TextInput({
   onChange,
   placeholder,
   required,
+  list,
+  hint,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   required?: boolean;
+  list?: string;
+  hint?: string;
 }) {
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
       <span className="text-[11px] font-medium text-white/50">{label}{required ? ' *' : ''}</span>
       <input
         value={value}
+        list={list}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         className="h-10 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[13px] text-white/80 outline-none transition focus:border-[rgba(255,45,85,0.5)]"
       />
+      {hint && <span className="text-[10px] leading-4 text-white/35">{hint}</span>}
     </label>
   );
 }

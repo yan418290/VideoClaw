@@ -18,7 +18,8 @@ from datetime import datetime
 from typing import Any, Optional
 
 from config import Config, settings
-from core.cost_tracker import cost_scope, record_llm
+from core.cost_tracker import cost_scope
+from models.llm_client import LLM
 
 from .api_media import generate_image_api, generate_video_api
 from .tts import generate_tts
@@ -197,20 +198,21 @@ def create_session(params: dict) -> dict:
         raise WorkflowError("请先输入一句话选题或创作要求")
     params["idea"] = idea
     params.setdefault("requirements", "")
-    params.setdefault("template", "A")
+    params.setdefault("template", "auto")
     params.setdefault("duration", "quick")
-    params.setdefault("tier", "enhanced_light")
-    params.setdefault("style_key", "gufeng")
+    params.setdefault("tier", "basic")
+    params.setdefault("style_key", "auto")
     params.setdefault("style_mode", "library")
     params.setdefault("custom_style", {})
     params.setdefault("techniques", [])
     params.setdefault("ratio", "16:9")
     params.setdefault("narration_mode", "voice")
-    params.setdefault("tts_provider", "edge")
-    params.setdefault("tts_voice", "zh-CN-YunjianNeural")
+    params.setdefault("tts_provider", "mimo")
+    params.setdefault("tts_voice", "mimo_default")
     params.setdefault("tts_speed", 1.0)
     params.setdefault("image_model", "")
     params.setdefault("video_model", "")
+    _apply_auto_choice(params)
 
     session_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
     session = {
@@ -367,36 +369,27 @@ async def _dispatch_step(session_id: str, step: str, options: dict):
 
 
 def _chat(prompt: str, system: str = "你是知识类短视频的内容导演，只输出严格 JSON。") -> str:
-    api_key = (Config.VIBE_API_KEY or "").strip()
-    if not api_key:
-        raise RuntimeError("尚未配置 Vibe知识大赏 的 API Key，请前往「设置 → Vibe知识大赏」填写后重试。")
-    base_url = (Config.VIBE_BASE_URL or "").strip()
-    model = (Config.VIBE_MODEL or "").strip() or "gpt-4o-mini"
-
-    try:
-        import httpx
-        from openai import OpenAI
-    except ImportError as exc:  # pragma: no cover
-        raise RuntimeError("缺少 openai 依赖，无法调用 Vibe知识大赏。") from exc
-
-    kwargs: dict[str, Any] = {"api_key": api_key, "timeout": 180}
-    if base_url:
-        kwargs["base_url"] = base_url
-    proxy = Config.provider_proxy("openai")
-    if proxy:
-        kwargs["http_client"] = httpx.Client(proxy=proxy, timeout=180)
-
-    client = OpenAI(**kwargs)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0.8,
+    """走全项目统一的模型路由（免费版 > 全局 API > 智能体单独配置）。"""
+    model = Config.resolve_model((Config.VIBE_MODEL or "").strip() or "deepseek-v4-pro", "text")
+    legacy_keys = any(
+        getattr(Config, name, "")
+        for name in (
+            "GEMINI_API_KEY",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "DASHSCOPE_API_KEY",
+            "ARK_API_KEY",
+            "ZHIPU_API_KEY",
+            "MINIMAX_API_KEY",
+            "HUNYUAN_API_KEY",
+            "STEPFUN_API_KEY",
+        )
     )
-    content = (response.choices[0].message.content or "").strip()
-    record_llm(model, f"{system}\n{prompt}", content)
+    if not Config.get_model_route(model, "text") and not legacy_keys:
+        raise RuntimeError(
+            "尚未配置可用的文本模型 API Key，请前往「设置 → 全局 API 配置」或「Vibe知识大赏单独配置」填写后重试，也可启用免费版。"
+        )
+    content = (LLM().query(f"{system}\n\n{prompt}", model=model) or "").strip()
     if not content:
         raise RuntimeError("Vibe知识大赏 返回了空内容，请稍后重试。")
     return content
@@ -439,17 +432,91 @@ def _duration_option(params: dict) -> dict:
 
 
 def _tier_option(params: dict) -> dict:
-    item = _option_item("tiers", params.get("tier") or "enhanced_light")
+    item = _option_item("tiers", params.get("tier") or "basic")
     return item or (get_options().get("tiers") or [{}])[0]
 
 
+def _is_auto(value: Any) -> bool:
+    return str(value or "").strip().lower() in ("", "auto", "any", "不限")
+
+
+def _auto_text(params: dict) -> str:
+    parts = [str(params.get("idea") or ""), str(params.get("requirements") or "")]
+    custom = params.get("custom_style") or {}
+    if isinstance(custom, dict):
+        parts.extend(str(value or "") for value in custom.values())
+    return " ".join(parts).lower()
+
+
+def _pick_style_key(params: dict) -> str:
+    """「不限」时按用户填写的选题与要求匹配最合适的风格。"""
+    styles = get_styles().get("styles") or []
+    text = _auto_text(params)
+    best_key, best_score = "", 0
+    for style in styles:
+        score = 0
+        for keyword in style.get("keywords") or []:
+            if keyword and str(keyword).lower() in text:
+                score += 3
+        for token in str(style.get("fit") or "").split("·"):
+            token = token.strip().lower()
+            if len(token) >= 2 and token in text:
+                score += 2
+        name = str(style.get("name") or "").strip().lower()
+        if len(name) >= 2 and name in text:
+            score += 4
+        if score > best_score:
+            best_key, best_score = str(style.get("key") or ""), score
+    return best_key or (str(styles[0].get("key")) if styles else "gufeng")
+
+
+def _pick_template_id(params: dict, style_key: str) -> str:
+    """「不限」时优先在该风格适合的母版里，按用户填写的要求匹配最合适的结构。"""
+    templates = get_options().get("templates") or []
+    all_ids = [str(tpl.get("id")) for tpl in templates]
+    style = _style_item(style_key)
+    ordered = [str(tid) for tid in (style.get("templates") or []) if str(tid) in all_ids]
+    if not ordered:
+        ordered = all_ids
+    text = _auto_text(params)
+    best_id, best_score = "", 0
+    for tid in ordered:
+        tpl = _option_item("templates", tid)
+        score = 0
+        for token in str(tpl.get("fit") or "").split("、"):
+            token = token.strip().lower()
+            if len(token) >= 2 and token in text:
+                score += 2
+        name = str(tpl.get("name") or "").strip().lower()
+        if name and name in text:
+            score += 5
+        if score > best_score:
+            best_id, best_score = tid, score
+    return best_id or (ordered[0] if ordered else "A")
+
+
+def _apply_auto_choice(params: dict) -> None:
+    if params.get("style_mode") == "library" and _is_auto(params.get("style_key")):
+        params["style_key"] = _pick_style_key(params)
+    if _is_auto(params.get("template")):
+        style_key = params.get("style_key") if not _is_auto(params.get("style_key")) else _pick_style_key(params)
+        params["template"] = _pick_template_id(params, str(style_key))
+
+
 def _template_option(params: dict) -> dict:
-    item = _option_item("templates", params.get("template") or "A")
+    tid = str(params.get("template") or "auto")
+    if _is_auto(tid):
+        style_key = params.get("style_key") if not _is_auto(params.get("style_key")) else _pick_style_key(params)
+        tid = _pick_template_id(params, str(style_key))
+    item = _option_item("templates", tid)
     return item or (get_options().get("templates") or [{}])[0]
 
 
 def _style_summary(params: dict) -> dict:
-    style = _style_item(params.get("style_key") or "")
+    key = params.get("style_key") or ""
+    if _is_auto(key):
+        key = _pick_style_key(params)
+    style = _style_item(key)
     mode = params.get("style_mode") or "library"
     custom = params.get("custom_style") or {}
     if mode == "blank":
@@ -826,8 +893,8 @@ async def _step_voice(session_id: str) -> tuple[dict, list[str]]:
         await generate_tts(
             narration,
             path,
-            provider=params.get("tts_provider") or "edge",
-            voice=params.get("tts_voice") or "zh-CN-YunjianNeural",
+            provider=params.get("tts_provider") or "mimo",
+            voice=params.get("tts_voice") or "mimo_default",
             speed=float(params.get("tts_speed") or 1.0),
             model=params.get("tts_model") or None,
         )
@@ -842,8 +909,8 @@ async def _step_voice(session_id: str) -> tuple[dict, list[str]]:
     artifact = {
         "audios": audios,
         "total_seconds": round(total, 2),
-        "provider": params.get("tts_provider") or "edge",
-        "voice": params.get("tts_voice") or "zh-CN-YunjianNeural",
+        "provider": params.get("tts_provider") or "mimo",
+        "voice": params.get("tts_voice") or "mimo_default",
         "note": "",
     }
     write_json(os.path.join(session["output_dir"], "voice.json"), artifact)
@@ -1193,6 +1260,7 @@ def update_session_params(session_id: str, params: dict) -> dict:
     merged.update(params or {})
     if not str(merged.get("idea") or "").strip():
         raise WorkflowError("一句话选题不能为空")
+    _apply_auto_choice(merged)
     session["params"] = merged
     for step in STEP_ORDER:
         session["steps"][step] = _new_step()

@@ -344,6 +344,40 @@ def create_asset_from_upload(
             pass
 
 
+def create_voice_design_asset(
+    *,
+    name: str,
+    description: str = "",
+    voice: Dict[str, Any],
+) -> Dict[str, Any]:
+    """保存文字设计的音色资产：无需音频文件，音色描述本身即为合成入参。"""
+    with _lock:
+        data = _load_index()
+        number = _next_asset_number(data)
+        timestamp = _now_iso()
+        asset = {
+            "id": f"AST-{number:04d}",
+            "number": number,
+            "name": name or "文字设计音色",
+            "category": "voice",
+            "kind": "audio",
+            "description": description or "",
+            "filename": "",
+            "path": "",
+            "url": "",
+            "source": "manual",
+            "source_label": "文字设计音色",
+            "origin_path": "",
+            "created_at": timestamp,
+            "updated_at": timestamp,
+            "voice": dict(voice),
+        }
+        data["items"].append(asset)
+        _save_index(data)
+    logger.info("Created designed voice asset %s", asset["id"])
+    return _public(asset)
+
+
 def update_asset(asset_id: str, **fields: Any) -> Dict[str, Any]:
     with _lock:
         data = _load_index()

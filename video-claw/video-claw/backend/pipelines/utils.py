@@ -129,7 +129,7 @@ def concat_videos(video_paths: Iterable[str], output_path: str) -> Optional[str]
 
 def create_static_image_clip(
     image_path: str,
-    audio_path: str,
+    audio_path: Optional[str],
     output_path: str,
     *,
     video_ratio: str = "9:16",
@@ -140,11 +140,11 @@ def create_static_image_clip(
         raise RuntimeError("ffmpeg is required to create static short-video clips.")
     if not os.path.exists(image_path):
         raise FileNotFoundError(f"Image not found: {image_path}")
-    if not os.path.exists(audio_path):
+    if audio_path and not os.path.exists(audio_path):
         raise FileNotFoundError(f"Audio not found: {audio_path}")
 
     width, height = _resolution_from_ratio(video_ratio)
-    clip_duration = duration or media_duration_seconds(audio_path) or 3.0
+    clip_duration = duration or (media_duration_seconds(audio_path) if audio_path else None) or 3.0
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,"
@@ -167,8 +167,10 @@ def create_static_image_clip(
         "30",
         "-i",
         image_path,
-        "-i",
-        audio_path,
+    ]
+    if audio_path:
+        cmd += ["-i", audio_path]
+    cmd += [
         "-t",
         f"{clip_duration:.3f}",
         "-vf",
@@ -179,9 +181,12 @@ def create_static_image_clip(
         "veryfast",
         "-crf",
         "18",
-        "-c:a",
-        "aac",
-        "-shortest",
+    ]
+    if audio_path:
+        cmd += ["-c:a", "aac", "-shortest"]
+    else:
+        cmd += ["-an"]
+    cmd += [
         "-movflags",
         "+faststart",
         output_path,
@@ -547,8 +552,14 @@ def _launch_playwright_chromium(playwright):
         message = str(exc)
         if "Executable doesn't exist" not in message and "playwright install" not in message:
             raise
-        _install_playwright_chromium()
-        return playwright.chromium.launch(headless=True)
+    # 内置 Chromium 缺失或版本不匹配时优先复用系统浏览器，避免国内下载超时卡死任务
+    for channel in ("chrome", "msedge"):
+        try:
+            return playwright.chromium.launch(headless=True, channel=channel)
+        except Exception:
+            continue
+    _install_playwright_chromium()
+    return playwright.chromium.launch(headless=True)
 
 
 def render_template_text_image(

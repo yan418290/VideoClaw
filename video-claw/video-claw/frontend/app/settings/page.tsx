@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import BrandHeader from '@/components/BrandHeader';
+import VoiceField from '@/components/ui/VoiceField';
 import { notifyError } from '@/lib/notify';
 import {
   fetchAssets,
@@ -36,6 +37,7 @@ import {
   MULTI_VENDORS,
   PROVIDER_LABELS,
   RUNNINGHUB_CAPABILITY_LABELS,
+  MIMO_TTS_MODELS,
   TTS_PROVIDER_META,
   TTS_PROVIDER_OPTIONS,
   VENDOR_OPTIONS,
@@ -46,6 +48,7 @@ import {
   getValue,
   inferTtsMode,
   maskSecret,
+  resolveMimoTtsModel,
   setValue,
   supportsReferenceVideo,
   withGlobalApiDefaults,
@@ -74,7 +77,7 @@ export default function SettingsPage() {
   const [tests, setTests] = useState<Record<string, TestState>>({});
   const [voiceAssets, setVoiceAssets] = useState<AssetItem[]>([]);
   const [ttsProviders, setTtsProviders] = useState<TtsProviderInfo[]>([]);
-  const [ttsMode, setTtsMode] = useState('edge');
+  const [ttsMode, setTtsMode] = useState('mimo');
   // 「单独配置API」区块默认折叠
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // 两个全局 API 配置区块同样默认折叠
@@ -274,22 +277,43 @@ export default function SettingsPage() {
   };
 
   const clonedVoices = voiceAssets.filter(item => !!item.voice?.voice_id);
-  const ttsProvider = String(getValue(config, 'tts.provider') || 'edge');
+  const ttsProvider = String(getValue(config, 'tts.provider') || 'mimo');
   const ttsVoice = String(getValue(config, 'tts.voice') || '');
   const ttsProviderInfo = ttsProviders.find(item => item.id === ttsMode);
   const ttsMeta = TTS_PROVIDER_META[ttsMode];
-  const ttsModelOptions = ttsProviderInfo?.models?.length
-    ? ttsProviderInfo.models.map(item => item.id).filter(Boolean)
-    : (ttsMeta?.models || []);
+  const ttsModelOptions = ttsMode === 'mimo'
+    ? (TTS_PROVIDER_META.mimo?.models || [])
+    : ttsProviderInfo?.models?.length
+      ? ttsProviderInfo.models.map(item => item.id).filter(Boolean)
+      : (ttsMeta?.models || []);
   const providerClonedVoices = clonedVoices.filter(item => item.voice?.provider === ttsMode);
   const activeMyVoice = clonedVoices.find(
     item => item.voice?.provider === ttsProvider && item.voice?.voice_id === ttsVoice,
   );
 
+  // MiMo 模型由音色 / 用途自动决定：预置音色→配音，克隆音色→克隆，文字描述或设计音色→设计。
+  useEffect(() => {
+    if (loading || ttsMode !== 'mimo') return;
+    const autoModel = resolveMimoTtsModel(ttsVoice, voiceAssets);
+    setConfig(current => {
+      const currentModel = String(getValue(current, 'tts.model') || '');
+      return currentModel === autoModel ? current : setValue(current, 'tts.model', autoModel);
+    });
+  }, [loading, ttsMode, ttsVoice, voiceAssets]);
+
   const handleTtsModeChange = (mode: string) => {
     setTtsMode(mode);
     if (mode === 'my_voice') return;
     setConfig(current => {
+      if (mode === 'mimo') {
+        let next = setValue(current, 'tts.provider', 'mimo');
+        next = setValue(next, 'tts.model', 'mimo-v2.5-tts');
+        next = setValue(next, 'tts.voice', 'mimo_default');
+        if (!getValue(next, 'api_providers.mimo.base_url')) {
+          next = setValue(next, 'api_providers.mimo.base_url', 'https://api.xiaomimimo.com/v1');
+        }
+        return next;
+      }
       if (mode === 'edge') {
         let next = setValue(current, 'tts.provider', 'edge');
         next = setValue(next, 'tts.model', '');
@@ -309,20 +333,34 @@ export default function SettingsPage() {
       let next = setValue(current, 'tts.provider', mode);
       next = setValue(next, 'tts.model', models[0] || info?.default_model || '');
       next = setValue(next, 'tts.voice', clonedVoice || meta?.voices[0] || '');
-      if (meta?.baseUrlPath && !getValue(current, meta.baseUrlPath)) {
+      if (meta?.baseUrlPath && !getValue(next, meta.baseUrlPath)) {
         next = setValue(next, meta.baseUrlPath, meta.defaultBaseUrl || '');
       }
       return next;
     });
   };
 
-  const handleMyVoiceSelect = (assetId: string) => {
-    const voice = clonedVoices.find(item => item.id === assetId)?.voice;
-    if (!voice?.voice_id) return;
+  const handleTtsVoiceChange = (value: string) => {
     setConfig(current => {
-      let next = setValue(current, 'tts.provider', voice.provider || 'dashscope');
-      next = setValue(next, 'tts.model', voice.model || '');
-      next = setValue(next, 'tts.voice', voice.voice_id || '');
+      let next = setValue(current, 'tts.voice', value);
+      if (ttsMode !== 'mimo') return next;
+      next = setValue(next, 'tts.model', resolveMimoTtsModel(value, clonedVoices));
+      return next;
+    });
+  };
+
+  const handleMyVoiceSelect = (assetId: string) => {
+    const asset = clonedVoices.find(item => item.id === assetId);
+    const voice = asset?.voice;
+    if (!voice?.voice_id) return;
+    const voiceId = voice.voice_id;
+    setConfig(current => {
+      let next = setValue(current, 'tts.provider', voice.provider || 'mimo');
+      const model =
+        voice.model ||
+        (voice.provider === 'mimo' ? resolveMimoTtsModel(voiceId, clonedVoices) : '');
+      next = setValue(next, 'tts.model', model);
+      next = setValue(next, 'tts.voice', voiceId);
       return next;
     });
   };
@@ -1557,6 +1595,14 @@ export default function SettingsPage() {
           </button>
           <span className="text-[11px] text-white/40">{configured}/{categories.length} 已配置</span>
           <span className="text-[11px] text-white/40">{imageTextOpen ? '收起' : '展开'}</span>
+          <a
+            href="https://api2.laozhang.ai/register/?aff_code=Swsp"
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 text-[11px] text-[#ff8b9c] underline underline-offset-2 hover:text-white"
+          >
+            获取专用API
+          </a>
         </div>
         {imageTextOpen && (
           <div className="mt-3">
@@ -1636,12 +1682,76 @@ export default function SettingsPage() {
     const modelChoices = ttsModel && !ttsModelOptions.includes(ttsModel)
       ? [ttsModel, ...ttsModelOptions]
       : ttsModelOptions;
-    const presetVoices = ttsMeta?.voices || [];
-    const voiceInPreset = presetVoices.includes(ttsVoice);
-    const voiceInClones = providerClonedVoices.some(item => item.voice?.voice_id === ttsVoice);
-    const voiceSelectOptions = ttsVoice && !voiceInPreset && !voiceInClones ? [ttsVoice] : [];
-    const edgeVoiceIds = EDGE_VOICE_GROUPS.flatMap(group => group.voices.map(voice => voice.id));
+    const mimoMeta = TTS_PROVIDER_META.mimo;
+    const autoMimoModel = ttsMode === 'mimo' ? resolveMimoTtsModel(ttsVoice, clonedVoices) : '';
+    const effectiveMimoModel = autoMimoModel || ttsModel;
+    const mimoModelInfo = ttsMode === 'mimo' ? mimoMeta?.modelInfo?.[effectiveMimoModel] : undefined;
+    const modelLabel = (id: string) => (
+      ttsMode === 'mimo' ? (mimoMeta?.modelInfo?.[id]?.label || id) : id
+    );
     const speedField = renderField({ path: 'tts.speed', label: '语速（1.0 为正常）', type: 'number' });
+    let voiceSuggestions: Array<{ value: string; label: string }> = [];
+    let voicePlaceholder = '选择或输入音色';
+    let voiceHint = '';
+    const clonedMimoVoices = providerClonedVoices.filter(
+      item =>
+        !!item.voice?.voice_id &&
+        (item.voice?.model === MIMO_TTS_MODELS.clone ||
+          item.voice?.status === 'cloned' ||
+          item.voice?.source === 'clone'),
+    );
+    const designedMimoVoices = providerClonedVoices.filter(
+      item =>
+        !!item.voice?.voice_id &&
+        (item.voice?.model === MIMO_TTS_MODELS.design ||
+          item.voice?.status === 'designed' ||
+          item.voice?.source === 'design'),
+    );
+    if (ttsMode === 'edge') {
+      voiceSuggestions = EDGE_VOICE_GROUPS.flatMap(group =>
+        group.voices.map(voice => ({ value: voice.id, label: `${voice.label} · ${group.group}` })),
+      );
+      voicePlaceholder = '选择或输入 Edge 音色 ID';
+      voiceHint = '可从下拉选择，也可手动输入任意 Edge 音色 ID。';
+    } else if (ttsMode === 'mimo') {
+      voiceSuggestions = [
+        ...(ttsMeta?.voices || []).map(voice => ({
+          value: voice,
+          label: ttsMeta?.voiceLabels?.[voice] || voice,
+        })),
+        ...clonedMimoVoices.map(item => ({
+          value: item.voice?.voice_id || '',
+          label: `${item.name || item.voice?.voice_id || '克隆声音'}（克隆）`,
+        })),
+        ...designedMimoVoices.map(item => ({
+          value: item.voice?.voice_id || '',
+          label: `${item.name || item.voice?.voice_id || '设计音色'}（设计）`,
+        })),
+      ];
+      voicePlaceholder = '选择预置 / 克隆 / 设计音色，或输入音色描述';
+      voiceHint = '预置音色自动用 MiMo-V2.5-TTS，克隆声音自动用 VoiceClone，设计音色或文字描述自动用 VoiceDesign。';
+    } else if (ttsMeta) {
+      voiceSuggestions = [
+        ...(ttsMeta.voices || []).map(voice => ({ value: voice, label: voice })),
+        ...providerClonedVoices.map(item => ({
+          value: item.voice?.voice_id || '',
+          label: `${item.name || item.voice?.voice_id || ''}（克隆）`,
+        })),
+      ];
+      voiceHint = '可从预置或克隆音色选择，也可手动输入音色 ID。';
+    }
+    const renderVoiceField = () => (
+      <VoiceField
+        label="音色"
+        value={ttsVoice}
+        onChange={handleTtsVoiceChange}
+        options={voiceSuggestions}
+        placeholder={voicePlaceholder}
+        hint={voiceHint}
+        selectPlaceholder="从下拉列表选择音色…"
+        theme="dark"
+      />
+    );
     return (
       <section className="glass-panel rounded-[26px] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1656,7 +1766,7 @@ export default function SettingsPage() {
             <span className="min-w-0 flex-1">
               <h2 className="text-base font-semibold text-white/85">语音合成 TTS</h2>
               <span className="mt-1 block text-xs text-white/50">
-                默认使用微软 Edge TTS，无需密钥。选择其他厂商后会自动带出音色、模型与接口地址；选择「我的声音」可直接使用资产库中已克隆的音色。
+                默认使用小米 MiMo TTS（限时免费），需填写小米 MiMo API Key。音色支持下拉选择与手动输入，模型按用途自动选择：预置音色用 MiMo-V2.5-TTS，克隆声音用 VoiceClone，设计音色或文字描述用 VoiceDesign；选择其他厂商后会自动带出对应音色、模型与接口地址；选择「我的声音」可直接使用资产库中已克隆的音色。
               </span>
             </span>
           </button>
@@ -1679,78 +1789,42 @@ export default function SettingsPage() {
 
           {ttsMode === 'edge' && (
             <>
-              <label className="flex flex-col gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-white/50">音色</span>
-                <select
-                  value={ttsVoice}
-                  onChange={event => setConfig(current => setValue(current, 'tts.voice', event.target.value))}
-                  className="h-10 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-sm text-white/70 outline-none focus:border-[rgba(255,45,85,0.5)]"
-                >
-                  {!ttsVoice && (
-                    <option value="">请选择音色…</option>
-                  )}
-                  {ttsVoice && !edgeVoiceIds.includes(ttsVoice) && (
-                    <option value={ttsVoice}>{ttsVoice}（当前）</option>
-                  )}
-                  {EDGE_VOICE_GROUPS.map(group => (
-                    <optgroup key={group.group} label={group.group}>
-                      {group.voices.map(voice => (
-                        <option key={voice.id} value={voice.id}>{voice.label}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
+              {renderVoiceField()}
               {speedField}
             </>
           )}
 
-          {(ttsMode === 'dashscope' || ttsMode === 'minimax') && ttsMeta && (
+          {(ttsMode === 'mimo' || ttsMode === 'dashscope' || ttsMode === 'minimax') && ttsMeta && (
             <>
-              <label className="flex flex-col gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-white/50">模型</span>
-                <select
-                  value={ttsModel}
-                  onChange={event => setConfig(current => setValue(current, 'tts.model', event.target.value))}
-                  className="h-10 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-sm text-white/70 outline-none focus:border-[rgba(255,45,85,0.5)]"
-                >
-                  {!ttsModel && (
-                    <option value="">请选择模型…</option>
-                  )}
-                  {modelChoices.map(model => (
-                    <option key={model} value={model}>{model}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-white/50">音色</span>
-                <select
-                  value={ttsVoice}
-                  onChange={event => setConfig(current => setValue(current, 'tts.voice', event.target.value))}
-                  className="h-10 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-sm text-white/70 outline-none focus:border-[rgba(255,45,85,0.5)]"
-                >
-                  {!ttsVoice && (
-                    <option value="">请选择音色…</option>
-                  )}
-                  {voiceSelectOptions.map(voice => (
-                    <option key={voice} value={voice}>{voice}（当前）</option>
-                  ))}
-                  <optgroup label="预置音色">
-                    {presetVoices.map(voice => (
-                      <option key={voice} value={voice}>{voice}</option>
+              {ttsMode === 'mimo' ? (
+                <label className="flex flex-col gap-1.5 min-w-0">
+                  <span className="text-xs font-medium text-white/50">模型（自动选择）</span>
+                  <div className="flex h-10 items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white/70">
+                    <span className="truncate">{mimoModelInfo?.label || modelLabel(effectiveMimoModel)}</span>
+                    <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-white/45">按用途自动</span>
+                  </div>
+                  <span className="text-[11px] leading-4 text-white/35">
+                    3 个限时免费模型：MiMo-V2.5-TTS（配音）/ MiMo-V2.5-TTS-VoiceClone（克隆）/ MiMo-V2.5-TTS-VoiceDesign（设计）
+                  </span>
+                </label>
+              ) : (
+                <label className="flex flex-col gap-1.5 min-w-0">
+                  <span className="text-xs font-medium text-white/50">模型</span>
+                  <select
+                    value={ttsModel}
+                    onChange={event => setConfig(current => setValue(current, 'tts.model', event.target.value))}
+                    className="h-10 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-sm text-white/70 outline-none focus:border-[rgba(255,45,85,0.5)]"
+                  >
+                    {!ttsModel && (
+                      <option value="">请选择模型…</option>
+                    )}
+                    {modelChoices.map(model => (
+                      <option key={model} value={model}>{model}</option>
                     ))}
-                  </optgroup>
-                  {providerClonedVoices.length > 0 && (
-                    <optgroup label="我的克隆音色">
-                      {providerClonedVoices.map(item => (
-                        <option key={item.id} value={item.voice?.voice_id || ''}>
-                          {item.name || item.voice?.voice_id}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
+                  </select>
+                </label>
+              )}
+              {renderVoiceField()}
               {ttsMeta.baseUrlPath && renderField({
                 path: ttsMeta.baseUrlPath,
                 label: 'base_url 接口地址',
@@ -1762,6 +1836,28 @@ export default function SettingsPage() {
                 type: 'password',
               })}
               {speedField}
+              {mimoModelInfo && (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-white/55 md:col-span-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-white/80">{mimoModelInfo.label}</span>
+                    <span className="rounded-full border border-[#8df0b7]/30 bg-[#8df0b7]/10 px-2 py-0.5 text-[11px] text-[#8df0b7]">
+                      价格：{mimoModelInfo.price}
+                    </span>
+                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-white/60">
+                      音色克隆：{mimoModelInfo.supportsClone ? '支持' : '不支持'}
+                    </span>
+                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-white/60">
+                      音色设计：{mimoModelInfo.supportsVoiceDesign ? '支持' : '不支持'}
+                    </span>
+                  </div>
+                  {mimoModelInfo.presets.length > 0 && (
+                    <p className="mt-2 leading-5">
+                      预置音色：{mimoModelInfo.presets.map(id => mimoMeta?.voiceLabels?.[id] || id).join('、')}
+                    </p>
+                  )}
+                  <p className="mt-1 leading-5 text-white/40">{mimoModelInfo.note}</p>
+                </div>
+              )}
             </>
           )}
 
@@ -1784,15 +1880,16 @@ export default function SettingsPage() {
                   onChange={event => handleMyVoiceSelect(event.target.value)}
                   className="h-10 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-sm text-white/70 outline-none focus:border-[rgba(255,45,85,0.5)]"
                 >
-                  <option value="">请选择已克隆的声音…</option>
+                  <option value="">请选择已克隆 / 设计的音色…</option>
                   {clonedVoices.map(item => (
                     <option key={item.id} value={item.id}>
                       {item.name || item.voice?.voice_id} · {PROVIDER_LABELS[item.voice?.provider || ''] || item.voice?.provider || '未知厂商'}
+                      {item.voice?.status === 'designed' || item.voice?.model === MIMO_TTS_MODELS.design ? ' · 设计音色' : ''}
                     </option>
                   ))}
                 </select>
                 {clonedVoices.length === 0 && (
-                  <span className="text-xs text-[#ffcf70]">资产库还没有克隆声音，请先到「我的资产 → 声音」里克隆。</span>
+                  <span className="text-xs text-[#ffcf70]">资产库还没有克隆或设计的音色，请先到「我的资产 → 声音」里克隆或设计。</span>
                 )}
               </label>
               {activeMyVoice && (

@@ -10,6 +10,7 @@ import AssetPicker from '@/components/assets/AssetPicker';
 import AddToAssetButton from '@/components/assets/AddToAssetButton';
 import { DIRECT_API_BASE, fetchSandboxTasks, fetchEffectiveModels, uploadMedia, type EffectiveModelsResponse } from '@/lib/workflowApi';
 import { notifyError } from '@/lib/notify';
+import { tempMediaUrl, usePersistedState } from '@/lib/persistedForm';
 import {
   formatCost,
   type CostSummary,
@@ -169,12 +170,6 @@ function ImageUploader({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
-
   const handleDragOver = (e: DragEvent) => {
     e.preventDefault();
     setIsDragging(true);
@@ -211,10 +206,8 @@ function ImageUploader({
     setUploading(true);
     try {
       const result = await uploadMedia(file);
-      setPreviewUrl(current => {
-        if (current) URL.revokeObjectURL(current);
-        return URL.createObjectURL(file);
-      });
+      // 用 temp_media 代理 URL 替代 blob 预览，避免刷新后失效
+      setPreviewUrl(tempMediaUrl(result.file_path));
       onChange(result.file_path);
     } catch (e) {
       alert(e instanceof Error ? e.message : '上传失败');
@@ -269,10 +262,7 @@ function ImageUploader({
             type="text"
             value={isUrl ? value : ''}
             onChange={e => {
-              setPreviewUrl(current => {
-                if (current) URL.revokeObjectURL(current);
-                return '';
-              });
+              setPreviewUrl('');
               onChange(e.target.value);
             }}
             placeholder="https://example.com/image.jpg"
@@ -306,10 +296,7 @@ function ImageUploader({
               )}
               <button
                 onClick={() => {
-                  setPreviewUrl(current => {
-                    if (current) URL.revokeObjectURL(current);
-                    return '';
-                  });
+                  setPreviewUrl('');
                   onChange('');
                 }}
                 className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
@@ -355,10 +342,7 @@ function ImageUploader({
         title="选择参考资产"
         onSelect={asset => {
           setInputMode('file');
-          setPreviewUrl(current => {
-            if (current) URL.revokeObjectURL(current);
-            return asset.url;
-          });
+          setPreviewUrl(asset.url);
           onChange(asset.path);
           setPickerOpen(false);
         }}
@@ -368,9 +352,9 @@ function ImageUploader({
 }
 
 export default function SandboxPage() {
-  const [activeTool, setActiveTool] = useState<ToolType>('llm');
-  const [prompt, setPrompt] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [activeTool, setActiveTool] = usePersistedState<ToolType>('sb:activeTool', 'llm');
+  const [prompt, setPrompt] = usePersistedState('sb:prompt', '');
+  const [imageUrl, setImageUrl] = usePersistedState('sb:imageUrl', '');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [currentOutput, setCurrentOutput] = useState<HistoryRecord['output'] | null>(null);
@@ -389,10 +373,10 @@ export default function SandboxPage() {
   const configuredModel = (effectiveModels?.models?.[modelCategory]?.model || '').trim();
   const usesGlobalModel = Boolean(effectiveModels?.global_enabled && configuredModel);
   const selectedModel = configuredModel || DEFAULT_MODEL_BY_TOOL[activeTool];
-  const [webSearch, setWebSearch] = useState(false);
-  const [videoRatio, setVideoRatio] = useState('16:9');
-  const [videoResolution, setVideoResolution] = useState('720P');
-  const [videoDuration, setVideoDuration] = useState(5);
+  const [webSearch, setWebSearch] = usePersistedState('sb:webSearch', false);
+  const [videoRatio, setVideoRatio] = usePersistedState('sb:videoRatio', '16:9');
+  const [videoResolution, setVideoResolution] = usePersistedState('sb:videoResolution', '720P');
+  const [videoDuration, setVideoDuration] = usePersistedState('sb:videoDuration', 5);
   const [lastCost, setLastCost] = useState<CostSummary | null>(null);
 
   // 读取「设置 → 全局 API 配置」实际生效的模型；回到页面时刷新，避免设置改完后仍显示旧模型

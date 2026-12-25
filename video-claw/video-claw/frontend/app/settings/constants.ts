@@ -33,6 +33,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   image_api: '图片接口（image_api）',
   zhipu: '智谱 GLM',
   minimax: 'MiniMax',
+  mimo: '小米 MiMo',
   hunyuan: '腾讯混元',
   stepfun: '阶跃星辰 StepFun',
   runninghub: 'RunningHub',
@@ -40,19 +41,74 @@ export const PROVIDER_LABELS: Record<string, string> = {
 
 // 语音合成厂商（与后端 pipelines/tts.py 的 TTS_PROVIDERS 对应）
 export const TTS_PROVIDER_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'edge', label: '默认 TTS（微软 Edge）' },
+  { id: 'mimo', label: '小米 MiMo（限时免费）' },
+  { id: 'edge', label: '微软 Edge TTS' },
   { id: 'dashscope', label: '阿里 · DashScope' },
   { id: 'minimax', label: 'MiniMax' },
   { id: 'custom', label: '自定义' },
   { id: 'my_voice', label: '我的声音' },
 ];
 
+export type TtsModelInfo = {
+  label: string;
+  price: string;
+  supportsClone: boolean;
+  supportsVoiceDesign: boolean;
+  presets: string[];
+  note: string;
+};
+
 export const TTS_PROVIDER_META: Record<string, {
   baseUrlPath?: string;
   defaultBaseUrl?: string;
   models: string[];
   voices: string[];
+  voiceLabels?: Record<string, string>;
+  modelInfo?: Record<string, TtsModelInfo>;
 }> = {
+  mimo: {
+    baseUrlPath: 'api_providers.mimo.base_url',
+    defaultBaseUrl: 'https://api.xiaomimimo.com/v1',
+    models: ['mimo-v2.5-tts', 'mimo-v2.5-tts-voicedesign', 'mimo-v2.5-tts-voiceclone'],
+    voices: ['mimo_default', '冰糖', '茉莉', '苏打', '白桦', 'Mia', 'Chloe', 'Milo', 'Dean'],
+    voiceLabels: {
+      mimo_default: '默认音色',
+      冰糖: '冰糖 · 女声',
+      茉莉: '茉莉 · 女声',
+      苏打: '苏打',
+      白桦: '白桦 · 男声',
+      Mia: 'Mia · 英文',
+      Chloe: 'Chloe · 英文',
+      Milo: 'Milo · 英文',
+      Dean: 'Dean · 英文',
+    },
+    modelInfo: {
+      'mimo-v2.5-tts': {
+        label: 'MiMo-V2.5-TTS（默认配音模型）',
+        price: '限时免费（¥0）',
+        supportsClone: false,
+        supportsVoiceDesign: false,
+        presets: ['mimo_default', '冰糖', '茉莉', '苏打', '白桦', 'Mia', 'Chloe', 'Milo', 'Dean'],
+        note: '使用官方预置音色，支持唱歌；不支持音色克隆 / 音色设计。',
+      },
+      'mimo-v2.5-tts-voicedesign': {
+        label: 'MiMo-V2.5-TTS-VoiceDesign（文字设计音色）',
+        price: '限时免费（¥0）',
+        supportsClone: false,
+        supportsVoiceDesign: true,
+        presets: [],
+        note: '用文字描述设计音色：在音色栏填写如「温柔清晰的年轻女声」等描述。',
+      },
+      'mimo-v2.5-tts-voiceclone': {
+        label: 'MiMo-V2.5-TTS-VoiceClone（克隆声音）',
+        price: '限时免费（¥0）',
+        supportsClone: true,
+        supportsVoiceDesign: false,
+        presets: [],
+        note: '选择已克隆的 MiMo 声音，或填写 data:audio/wav;base64,... 参考音频。',
+      },
+    },
+  },
   dashscope: {
     baseUrlPath: 'api_providers.dashscope.base_url',
     defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
@@ -359,15 +415,35 @@ export type TestPayload = {
 };
 
 
+export const MIMO_TTS_MODELS = {
+  preset: 'mimo-v2.5-tts',
+  design: 'mimo-v2.5-tts-voicedesign',
+  clone: 'mimo-v2.5-tts-voiceclone',
+} as const;
+
+/** 按用途自动选择 MiMo 模型：预置音色→配音，克隆样本→克隆，其余文字描述→音色设计。 */
+export function resolveMimoTtsModel(voice: string, voices: AssetItem[] = []): string {
+  const value = (voice || '').trim();
+  const presets = TTS_PROVIDER_META.mimo?.voices || [];
+  if (!value || presets.includes(value)) return MIMO_TTS_MODELS.preset;
+  if (value.startsWith('mimo_vc_') || value.startsWith('data:audio/')) return MIMO_TTS_MODELS.clone;
+  const matched = voices.find(item => item.voice?.provider === 'mimo' && item.voice?.voice_id === value);
+  if (matched?.voice?.model && TTS_PROVIDER_META.mimo?.models.includes(matched.voice.model)) {
+    return matched.voice.model;
+  }
+  return MIMO_TTS_MODELS.design;
+}
+
 export function inferTtsMode(config: ConfigTree, voices: AssetItem[]) {
-  const provider = String(getValue(config, 'tts.provider') || 'edge');
+  const provider = String(getValue(config, 'tts.provider') || 'mimo');
   const voice = String(getValue(config, 'tts.voice') || '');
-  if (provider === 'dashscope' || provider === 'minimax') {
+  if (provider === 'mimo' || provider === 'dashscope' || provider === 'minimax') {
     const matched = voices.some(item => item.voice?.provider === provider && item.voice?.voice_id === voice);
     return matched ? 'my_voice' : provider;
   }
   if (provider === 'custom') return 'custom';
-  return 'edge';
+  if (provider === 'edge') return 'edge';
+  return 'mimo';
 }
 
 // 多类别智能体：一个厂商通用（文本 / 生图 / 视频共用一份密钥与地址）
@@ -473,7 +549,7 @@ export const AGENT_META: AgentMeta[] = [
   {
     id: 'product_promo',
     name: '产品宣传片',
-    description: '根据商品信息生成品牌宣传片，仅需文本模型。',
+    description: '根据商品信息生成品牌宣传片（huashu-motion 本机渲染动效与配乐），仅需文本模型。',
     categories: ['text'],
     shape: 'single-text',
   },

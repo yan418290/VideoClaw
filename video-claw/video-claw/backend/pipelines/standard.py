@@ -321,8 +321,8 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
         await generate_tts(
             narration,
             output_path=audio_path,
-            provider=params.get("tts_provider", "edge"),
-            voice=params.get("tts_voice", "zh-CN-YunjianNeural"),
+            provider=params.get("tts_provider", "mimo"),
+            voice=params.get("tts_voice", "mimo_default"),
             speed=float(params.get("tts_speed", 1.0)),
             model=params.get("tts_model") or None,
         )

@@ -38,6 +38,14 @@ class AssetUpdateRequest(BaseModel):
     category: Optional[str] = None
 
 
+class VoiceDesignRequest(BaseModel):
+    name: str = ""
+    description: str = ""
+    provider: str = ""
+    model: Optional[str] = None
+    language: str = "zh-CN"
+
+
 @router.get("/api/assets")
 async def get_assets(category: Optional[str] = None, q: Optional[str] = None):
     return assets_store.list_assets(category=category, query=q)
@@ -116,9 +124,9 @@ async def clone_voice(
     if not data:
         raise HTTPException(status_code=400, detail="音频样本为空，请重新上传。")
 
-    from pipelines.tts import TTS_PROVIDERS, clone_voice_dashscope, clone_voice_minimax
+    from pipelines.tts import TTS_PROVIDERS, clone_voice_dashscope, clone_voice_minimax, clone_voice_mimo
 
-    key = (provider or settings.TTS_PROVIDER or "edge").strip().lower()
+    key = (provider or settings.TTS_PROVIDER or "mimo").strip().lower()
     meta = TTS_PROVIDERS.get(key)
     if meta is None:
         raise HTTPException(status_code=400, detail=f"不支持的 TTS 厂商: {key}")
@@ -143,6 +151,13 @@ async def clone_voice(
                 )
             elif key == "minimax":
                 result = await clone_voice_minimax(
+                    tmp_path,
+                    filename,
+                    model=model or None,
+                    language=language,
+                )
+            elif key == "mimo":
+                result = await clone_voice_mimo(
                     tmp_path,
                     filename,
                     model=model or None,
@@ -196,6 +211,54 @@ async def clone_voice(
     return {
         **asset,
         "clone": {"provider": key, "status": status, "message": message, "voice_id": voice_id},
+    }
+
+
+@router.post("/api/assets/voices/design")
+async def design_voice(payload: VoiceDesignRequest):
+    """用文字描述保存音色（MiMo 音色设计模型自动生效，无需上传音频）。"""
+    from pipelines.tts import MIMO_VOICEDESIGN_MODEL, TTS_PROVIDERS
+
+    key = (payload.provider or settings.TTS_PROVIDER or "mimo").strip().lower()
+    meta = TTS_PROVIDERS.get(key)
+    if meta is None:
+        raise HTTPException(status_code=400, detail=f"不支持的 TTS 厂商: {key}")
+    if not meta.get("supports_voice_design"):
+        raise HTTPException(status_code=400, detail=f"{meta['label']} 暂不支持文字设计音色。")
+
+    description = (payload.description or "").strip()
+    if not description:
+        raise HTTPException(status_code=400, detail="请填写音色描述。")
+
+    model = MIMO_VOICEDESIGN_MODEL if key == "mimo" else str(payload.model or "").strip()
+    voice_meta = {
+        "provider": key,
+        "label": meta["label"],
+        "model": model,
+        "voice_id": description,
+        "status": "designed",
+        "source": "design",
+        "language": payload.language or "zh-CN",
+        "message": "音色设计已保存，可在生成配置中直接选用。",
+    }
+    try:
+        asset = assets_store.create_voice_design_asset(
+            name=(payload.name or "").strip() or f"设计音色 {description[:12]}",
+            description=description,
+            voice=voice_meta,
+        )
+    except Exception as exc:
+        logger.error("Failed to save designed voice: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"音色保存失败: {exc}")
+
+    return {
+        **asset,
+        "design": {
+            "provider": key,
+            "status": "designed",
+            "message": voice_meta["message"],
+            "voice_id": description,
+        },
     }
 
 

@@ -35,6 +35,7 @@ _PROVIDER_DEFAULT_BASE: Dict[str, str] = {
     "openai_compatible": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
     "kimi": "https://api.moonshot.cn/v1",
+    "mimo": "https://api.xiaomimimo.com/v1",
     "zhipu": "https://open.bigmodel.cn/api/paas/v4",
     "minimax": "https://api.minimax.cn/v1",
     "hunyuan": "https://tokenhub.tencentmaas.com/v1",

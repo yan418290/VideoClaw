@@ -38,6 +38,18 @@ const nextConfig: NextConfig = {
         destination: 'http://127.0.0.1:8000/api/upload_media',
       },
       {
+        source: '/api/upload_file',
+        destination: 'http://127.0.0.1:8000/api/upload_file',
+      },
+      {
+        source: '/api/temp_media',
+        destination: 'http://127.0.0.1:8000/api/temp_media',
+      },
+      {
+        source: '/api/temp_media/:path*',
+        destination: 'http://127.0.0.1:8000/api/temp_media/:path*',
+      },
+      {
         source: '/api/models',
         destination: 'http://127.0.0.1:8000/api/models',
       },
