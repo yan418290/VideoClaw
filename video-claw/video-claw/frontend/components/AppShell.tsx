@@ -23,9 +23,10 @@ import {
   UserRound,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import ToastHost from '@/components/ToastHost';
 import TaskStatusBadge from '@/components/TaskStatusBadge';
+import LicenseGate from '@/components/LicenseGate';
 
 const PRIMARY_NAV_ITEMS = [
   { href: '/', label: '自由创作', hint: '从一句创意到成片。输入你的想法，AI 将带你完成剧本、角色、分镜、视频与后期的全流程创作。', icon: Home },
@@ -64,6 +65,22 @@ function MenuHint({ label, hint }: { label: string; hint: string }) {
   );
 }
 
+type NavHintState = { label: string; hint: string; left: number; top: number };
+
+function NavHintOverlay({ hint }: { hint: NavHintState }) {
+  return (
+    <span
+      className="pointer-events-none fixed z-[95] hidden w-max max-w-[236px] -translate-y-1/2 md:block"
+      style={{ left: hint.left, top: hint.top }}
+    >
+      <span className="glass-tooltip block rounded-xl px-3 py-2">
+        <span className="block text-[12px] font-semibold text-white">{hint.label}</span>
+        <span className="mt-0.5 block text-[11px] leading-relaxed text-white/55">{hint.hint}</span>
+      </span>
+    </span>
+  );
+}
+
 const SIDEBAR_OPEN_KEY = 'video-claw.sidebar-open';
 
 function loadSidebarOpen(): boolean {
@@ -83,6 +100,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [isMobile, setIsMobile] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [navHint, setNavHint] = useState<NavHintState | null>(null);
 
   useEffect(() => {
     setOpen(loadSidebarOpen());
@@ -124,6 +142,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const expanded = isMobile ? mobileOpen : open;
   const sidebarWidth = isMobile ? '0px' : open ? '284px' : '108px';
 
+  const hintHandlers = (label: string, hint: string) => ({
+    onMouseEnter: (e: MouseEvent<HTMLElement>) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setNavHint({ label, hint, left: rect.right + 12, top: rect.top + rect.height / 2 });
+    },
+    onMouseLeave: () => setNavHint(null),
+  });
+
   const renderNavItem = (item: NavItem, index: number) => {
     const Icon = item.icon;
     const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
@@ -132,6 +158,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         key={item.href}
         href={item.href}
         onClick={() => setMobileOpen(false)}
+        {...hintHandlers(item.label, item.hint)}
         style={{ '--stagger-delay': `${index * 36}ms` } as CSSProperties}
         className={clsx(
           'group relative flex items-center rounded-2xl text-[13px] font-medium transition-all duration-200 nav-in',
@@ -151,7 +178,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           )}
         />
         {expanded && <span className="truncate">{item.label}</span>}
-        <MenuHint label={item.label} hint={item.hint} />
       </Link>
     );
   };
@@ -221,7 +247,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <nav className={clsx('mt-2 flex flex-1 flex-col', expanded ? 'px-3' : 'px-2')}>
+        <nav className={clsx('mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto', expanded ? 'px-3' : 'px-2')}>
           <div className="space-y-1">{PRIMARY_NAV_ITEMS.map(renderNavItem)}</div>
 
           <div className={clsx('border-t border-dashed border-white/[0.12]', expanded ? 'mt-6 pt-4' : 'mt-4 pt-3')}>
@@ -320,6 +346,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
+      <LicenseGate />
+      {navHint && <NavHintOverlay hint={navHint} />}
       <ToastHost />
     </div>
   );

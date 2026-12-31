@@ -16,6 +16,7 @@ block_cipher = None
 
 datas = [
     ('config.yaml.example', '.'),
+    ('license_rsa_public_key.pem', '.'),
     ('prompts', 'prompts'),
     ('templates', 'templates'),
     ('pipelines/vibe_data', 'pipelines/vibe_data'),

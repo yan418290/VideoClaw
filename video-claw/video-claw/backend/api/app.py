@@ -22,6 +22,10 @@ setup_concurrent_logging()
 
 logger = logging.getLogger(__name__)
 
+from license import APP_VERSION, PRODUCT_CODE, SERVER_URL
+from license.service import get_license_service
+from license.routes import router as license_router
+
 from api.routers import (
     files_router,
     health_router,
@@ -100,6 +104,16 @@ async def _autostart_doubao_free() -> None:
 async def lifespan(app: FastAPI):
     logger.info("Starting 黑虎AI创作台 API")
     logger.info("Code directory mounted at /code: %s", settings.CODE_DIR)
+    # ── 软件授权（整体授权 · 严格在线）：启动即校验并开始心跳保活 ──
+    _license_service = get_license_service()
+    _license_service.configure(
+        {"server_url": SERVER_URL, "product_code": PRODUCT_CODE, "heartbeat_interval": 300},
+        software_version=APP_VERSION,
+    )
+    _license_service.verify_local()
+    if _license_service.unlocked():
+        _license_service.check_online()
+    _license_service.start_heartbeat()
     _restore_pipeline_tasks()
     autostart = asyncio.create_task(_autostart_doubao_free())
     try:
@@ -150,6 +164,30 @@ async def enforce_local_origin(request: Request, call_next):
     return await call_next(request)
 
 
+# 授权门禁放行前缀：激活与基础健康检查必须始终可达
+_LICENSE_PUBLIC_PREFIXES = ("/api/license", "/api/health")
+
+
+@app.middleware("http")
+async def enforce_license(request: Request, call_next):
+    """整体授权门禁（严格在线）：心跳失败即锁定全部业务 API。
+
+    激活入口 /api/license/* 与健康检查 /api/health 始终放行；未解锁时其余
+    /api/* 一律 403，用户打开 /license 页完成激活后自动恢复。
+    """
+    path = request.url.path
+    if path.startswith("/api/") and not any(
+        path == p or path.startswith(p + "/") for p in _LICENSE_PUBLIC_PREFIXES
+    ):
+        service = get_license_service()
+        if not service.unlocked():
+            return JSONResponse(
+                status_code=403,
+                content={"detail": service.reason_message(), "license": service.public_state()},
+            )
+    return await call_next(request)
+
+
 os.makedirs(settings.CODE_DIR, exist_ok=True)
 # 只暴露产物子目录：完整挂载 CODE_DIR 会让 /code/data/tasks/*.json、
 # /code/data/sessions/*.json 等内部状态文件被任意下载。
@@ -161,6 +199,7 @@ app.mount("/code/result", StaticFiles(directory=_result_dir), name="code_result"
 app.mount("/code/assets", StaticFiles(directory=_assets_dir), name="code_assets")
 
 app.include_router(health_router)
+app.include_router(license_router)
 app.include_router(files_router)
 app.include_router(workflow_router)
 app.include_router(sessions_router)

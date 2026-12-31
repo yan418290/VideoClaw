@@ -125,6 +125,19 @@ const nextConfig: NextConfig = {
         source: '/api/doubao-free/:path*',
         destination: 'http://127.0.0.1:8000/api/doubao-free/:path*',
       },
+      // 授权锁屏/激活 API 与独立激活页（漏配会让锁屏永远拿不到状态、激活入口 404）
+      {
+        source: '/api/license',
+        destination: 'http://127.0.0.1:8000/api/license',
+      },
+      {
+        source: '/api/license/:path*',
+        destination: 'http://127.0.0.1:8000/api/license/:path*',
+      },
+      {
+        source: '/license',
+        destination: 'http://127.0.0.1:8000/license',
+      },
     ];
   },
 };
